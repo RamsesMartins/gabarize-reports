@@ -20,9 +20,7 @@ npm run demo      # gera packages/engine/out/vendas.{pdf,xlsx,html}
 
 ```bash
 docker compose -f deploy/docker-compose.dev.yml up -d --wait     # Postgres de metadados (porta 55433)
-export DATABASE_URL=postgres://gz:gz_pass@127.0.0.1:55433/gz
-export GZ_SECRET_KEY=$(openssl rand -base64 32) GZ_JWT_SECRET=$(openssl rand -hex 32)
-export GZ_ADMIN_EMAIL=admin@example.com GZ_ADMIN_PASSWORD='troque-esta-senha'   # cria o primeiro admin
+cp apps/api/.env.example apps/api/.env  # preencha GZ_SECRET_KEY e GZ_JWT_SECRET (comandos no próprio arquivo)
 npm run start -w apps/api         # API em :3000 (com worker embutido)
 npm run dev -w apps/web           # interface em http://127.0.0.1:5173 (proxy /api -> :3000)
 ```
