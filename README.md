@@ -19,8 +19,11 @@ npm run demo      # gera packages/engine/out/vendas.{pdf,xlsx,html}
 ## Desenvolvimento local
 
 ```bash
-docker compose -f deploy/docker-compose.dev.yml up -d --wait     # Postgres de metadados (porta 55433)
-cp apps/api/.env.example apps/api/.env  # preencha GZ_SECRET_KEY e GZ_JWT_SECRET (comandos no próprio arquivo)
-npm run start -w apps/api         # API em :3000 (com worker embutido)
-npm run dev -w apps/web           # interface em http://127.0.0.1:5173 (proxy /api -> :3000)
+npm install
+npm run dev        # sobe Postgres (Docker), API (:3000) e interface -> http://127.0.0.1:5173
+npm run dev:down   # derruba o Postgres de desenvolvimento
 ```
+
+Na primeira execução o `npm run dev` cria `apps/api/.env` com segredos aleatórios e mostra o login do admin
+(`admin@example.com` + senha gerada; fica no próprio `.env`). Ctrl+C encerra a API e a interface; o Postgres continua de pé.
+Requer Docker aberto (ou um Postgres já respondendo na porta 55433).
