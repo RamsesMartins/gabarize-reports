@@ -1,0 +1,26 @@
+# Bancos para os testes de integração:  docker compose -f docker-compose.test.yml up -d --wait <serviço>
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment: { POSTGRES_USER: gz, POSTGRES_PASSWORD: gz_pass, POSTGRES_DB: gz }
+    ports: ["55432:5432"]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U gz -d gz"], interval: 3s, retries: 30 }
+  mysql:
+    image: mysql:8.4
+    environment: { MYSQL_ROOT_PASSWORD: gz_pass, MYSQL_DATABASE: gz }
+    ports: ["53306:3306"]
+    healthcheck: { test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-pgz_pass"], interval: 3s, retries: 40 }
+  mssql:
+    image: mcr.microsoft.com/mssql/server:2022-latest   # amd64; em Apple Silicon roda emulado (lento)
+    platform: linux/amd64
+    environment: { ACCEPT_EULA: "Y", MSSQL_SA_PASSWORD: "Gz_Passw0rd!" }
+    ports: ["51433:1433"]
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P 'Gz_Passw0rd!' -Q 'SELECT 1' || exit 1"]
+      interval: 5s
+      retries: 40
+  oracle:
+    image: gvenzl/oracle-free:23-slim-faststart
+    environment: { ORACLE_PASSWORD: gz_pass, APP_USER: gz, APP_USER_PASSWORD: gz_pass }
+    ports: ["51521:1521"]
+    healthcheck: { test: ["CMD", "healthcheck.sh"], interval: 10s, retries: 30 }
