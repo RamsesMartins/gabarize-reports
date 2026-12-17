@@ -41,7 +41,7 @@ deploy/                # docker-compose, Dockerfiles                            
 | **M4 Execução** ✅ concluído | `pg-boss`, workers, limite de concorrência por conexão, histórico, download, auditoria | 200 execuções simultâneas sem estourar o pool do banco do cliente |
 | **M5 Designer** ✅ concluído | Canvas com bandas, réguas/grid/snap, paleta, propriedades, árvore de campos/parâmetros, editor de expressões, desfazer/refazer, preview com dados reais | TI monta o relatório de exemplo do zero sem editar JSON |
 | **M6 Catálogo e viewer** ✅ concluído | Lista com busca, formulário de parâmetros gerado do template, preview paginado, export | Usuário sem permissão não vê/roda o relatório |
-| **M7 Hardening** | Teste de carga, revisão de segurança, backup/restore, docs de instalação | Checklist de segurança fechado; instalação em máquina limpa em < 15 min |
+| **M7 Hardening** ✅ | Teste de carga, revisão de segurança, backup/restore, docs de instalação | Checklist de segurança fechado; instalação em máquina limpa em < 15 min |
 
 M5 é o maior risco de prazo e começa assim que o schema do M1 estabilizar (em paralelo com M2–M4).
 
@@ -172,3 +172,14 @@ O SQL Server é amd64: em Apple Silicon roda emulado (mais lento).
 - Não há agendamento nem envio por e-mail (fora do MVP).
 - A tela mostra HTML paginado, mas não há navegação por página: usa-se a rolagem do navegador.
 - Os testes automatizados da interface cobrem a lógica (formulário, resumo, busca); as telas foram validadas manualmente no navegador.
+
+
+## 12. Notas do M7 (hardening) ✅
+
+* **Segurança**: ver `docs/SEGURANCA.md` (checklist fechado, com riscos aceitos explícitos). Destaques: bloqueio de login por conta, erros do banco ocultos de quem executa, CSP/cabeçalhos, logger com redação, guard SQL ampliado, matriz de autorização gerada das rotas, correção de 7 vulnerabilidades de dependências (2 críticas em `fast-jwt`).
+* **Bug achado ao instalar do zero**: o e-mail do administrador inicial era ignorado quando a senha vinha vazia (agora respeitado, com teste). Também `tsx` precisou virar dependência de runtime da API.
+* **Empacotamento**: `Dockerfile` único (API + interface + worker embutido, usuário não-root, healthcheck), `deploy/docker-compose.prod.yml`, `deploy/.env.example`.
+* **Backup/restore**: `deploy/scripts/` — testado apagando dados e restaurando. O dump não inclui `GZ_SECRET_KEY`.
+* **Carga HTTP** (`deploy/loadtest/load.mjs`): 300 usuários simultâneos, fluxo completo, 300/300 sem erro em 39 s; gargalo = CPU do PDF. O limite de login por IP (120/min) barrou 181 de 300 logins vindos de um único IP: agora configurável (`GZ_LOGIN_RATE_MAX`).
+* **Instalação**: `docs/INSTALACAO.md`.
+* **Pendente pós-MVP**: zod 4, worker separado do processo da API para escalar PDF, SSO.

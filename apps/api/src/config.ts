@@ -37,7 +37,8 @@ export interface Config {
   loginRateMax: number;
   /** Falhas de login numa mesma conta, em 15 min, até bloquear a conta temporariamente. */
   loginLockMax: number;
-  bootstrapAdmin?: { email: string; password: string };
+  /** Primeiro administrador. Sem `password`, uma senha aleatória é gerada e impressa uma vez no log. */
+  bootstrapAdmin?: { email: string; password?: string };
 }
 
 function required(env: NodeJS.ProcessEnv, key: string): string {
@@ -77,8 +78,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     loginRateMax: Number(env.GZ_LOGIN_RATE_MAX ?? 120),
     loginLockMax: Number(env.GZ_LOGIN_LOCK_MAX ?? 10),
     bootstrapAdmin:
-      env.GZ_ADMIN_EMAIL && env.GZ_ADMIN_PASSWORD
-        ? { email: env.GZ_ADMIN_EMAIL, password: env.GZ_ADMIN_PASSWORD }
+      env.GZ_ADMIN_EMAIL || env.GZ_ADMIN_PASSWORD
+        ? { email: env.GZ_ADMIN_EMAIL || 'admin@gabarize.local', password: env.GZ_ADMIN_PASSWORD || undefined }
         : undefined,
   };
 }

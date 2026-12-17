@@ -1,0 +1,50 @@
+# Gabarize Reports — instalação de produção (uma por empresa).
+#   cp deploy/.env.example deploy/.env   # e preencha os segredos (veja docs/INSTALACAO.md)
+#   docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env up -d --build
+name: gabarize
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: gabarize
+      POSTGRES_USER: gabarize
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD em deploy/.env}
+    volumes:
+      - gz-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gabarize -d gabarize"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    # o banco de metadados NÃO é publicado no host: só a aplicação o acessa
+
+  app:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://gabarize:${POSTGRES_PASSWORD}@db:5432/gabarize
+      GZ_SECRET_KEY: ${GZ_SECRET_KEY:?defina GZ_SECRET_KEY em deploy/.env}
+      GZ_JWT_SECRET: ${GZ_JWT_SECRET:?defina GZ_JWT_SECRET em deploy/.env}
+      GZ_ADMIN_EMAIL: ${GZ_ADMIN_EMAIL:-admin@example.com}
+      GZ_ADMIN_PASSWORD: ${GZ_ADMIN_PASSWORD:-}
+      GZ_TRUST_PROXY: ${GZ_TRUST_PROXY:-false}
+      GZ_LOG_LEVEL: ${GZ_LOG_LEVEL:-info}
+      GZ_LOGIN_RATE_MAX: ${GZ_LOGIN_RATE_MAX:-120}
+      GZ_LOGIN_LOCK_MAX: ${GZ_LOGIN_LOCK_MAX:-10}
+      GZ_MAX_ROWS: ${GZ_MAX_ROWS:-100000}
+      GZ_QUERY_TIMEOUT_MS: ${GZ_QUERY_TIMEOUT_MS:-60000}
+      GZ_WORKER_CONCURRENCY: ${GZ_WORKER_CONCURRENCY:-4}
+      GZ_FILE_RETENTION_DAYS: ${GZ_FILE_RETENTION_DAYS:-7}
+    ports:
+      # por padrão só a própria máquina; para expor, ponha um proxy HTTPS na frente (docs/INSTALACAO.md)
+      - "${GZ_BIND:-127.0.0.1}:${GZ_PORT:-3000}:3000"
+    stop_grace_period: 40s
+
+volumes:
+  gz-pgdata:

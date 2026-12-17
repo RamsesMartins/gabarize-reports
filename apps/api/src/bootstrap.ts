@@ -8,7 +8,7 @@ export async function bootstrapAdmin(db: Db, config: Config): Promise<{ email: s
   const { n } = (await db.one<{ n: string }>('SELECT count(*) AS n FROM users'))!;
   if (Number(n) > 0) return undefined;
   const email = config.bootstrapAdmin?.email ?? 'admin@gabarize.local';
-  const generatedPassword = config.bootstrapAdmin ? undefined : randomBytes(12).toString('base64url');
+  const generatedPassword = config.bootstrapAdmin?.password ? undefined : randomBytes(12).toString('base64url');
   const password = config.bootstrapAdmin?.password ?? generatedPassword!;
   await db.query(`INSERT INTO users (email, name, password_hash, role) VALUES ($1, 'Administrador', $2, 'admin')`, [email, await hashPassword(password)]);
   return { email, generatedPassword };
