@@ -29,6 +29,10 @@ export const testConfig = (schema: string, over: Partial<Config> = {}): Config =
   maxActivePerUser: 50,
   queueMaxWaitMs: 600_000,
   heartbeatMs: 250,
+  trustProxy: false,
+  logLevel: 'silent',
+  loginRateMax: 1000,
+  loginLockMax: 10,
   bootstrapAdmin: { email: 'admin@example.com', password: ADMIN_PASSWORD },
   ...over,
 });

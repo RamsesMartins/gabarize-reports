@@ -15,6 +15,16 @@ const LIST_COLUMNS = `e.id, e.report_id AS "reportId", e.report_name AS "reportN
   e.enqueued_at AS "enqueuedAt", e.started_at AS "startedAt", e.finished_at AS "finishedAt",
   EXISTS (SELECT 1 FROM execution_files f WHERE f.execution_id = e.id) AS "fileAvailable"`;
 
+/**
+ * Erros cujo texto é nosso. `QUERY`/`CONNECTION` trazem a mensagem do driver do banco (nome de tabela,
+ * trecho do SQL, servidor): só o TI vê. Quem executa vê uma frase genérica e o código para informar ao TI.
+ */
+const OWN_TEXT = new Set(['TIMEOUT', 'ROW_LIMIT', 'CANCELED', 'QUEUE_TIMEOUT', 'INVALID_PARAMETERS', 'MISSING_PARAM', 'FILE_TOO_LARGE', 'INTERRUPTED', 'INVALID_TEMPLATE']);
+export function publicError(code: string | null, message: string | null, id: string, privileged: boolean): string | null {
+  if (message == null || privileged || (code && OWN_TEXT.has(code))) return message;
+  return `Não foi possível gerar o relatório. Informe o código ${id.slice(0, 8)} ao setor de TI.`;
+}
+
 export function executionRoutes(app: FastifyInstance, { db, config, manager, boss, guard, audit }: Deps) {
   const privileged = (u: AuthUser) => u.role === 'admin' || u.role === 'designer';
 
@@ -118,7 +128,7 @@ export function executionRoutes(app: FastifyInstance, { db, config, manager, bos
         if (cur && FINAL.has(cur.status)) {
           if (cur.status === 'success') return sendFile(reply, exec.id);
           if (cur.status === 'canceled') throw new HttpError(409, 'CANCELED', 'Execução cancelada');
-          throw new HttpError(STATUS_FOR_CODE[cur.error_code] ?? 500, cur.error_code ?? 'INTERNAL', cur.error ?? 'Falha na execução');
+          throw new HttpError(STATUS_FOR_CODE[cur.error_code] ?? 500, cur.error_code ?? 'INTERNAL', publicError(cur.error_code, cur.error ?? 'Falha na execução', exec.id, privileged(req.auth)) ?? 'Falha na execução');
         }
         await sleep(150);
       }
@@ -186,12 +196,12 @@ export function executionRoutes(app: FastifyInstance, { db, config, manager, bos
        WHERE ($1 OR e.user_id = $2) AND ($3::uuid IS NULL OR e.report_id = $3) AND ($4::text IS NULL OR e.status = $4)
        ORDER BY e.enqueued_at DESC LIMIT $5 OFFSET $6`,
       [privileged(req.auth), req.auth.id, q.reportId ?? null, q.status ?? null, q.limit, q.offset],
-    );
+    ).then((rows) => rows.map((r: any) => ({ ...r, error: publicError(r.errorCode, r.error, r.id, privileged(req.auth)) })));
   });
 
   app.get('/executions/:id', { preHandler: guard() }, async (req) => {
     const { ownerId: _o, ...row } = await loadVisible(parse(idParams, req.params).id, req.auth);
-    return row;
+    return { ...row, error: publicError(row.errorCode, row.error, row.id, privileged(req.auth)) };
   });
 
   app.get('/executions/:id/file', { preHandler: guard() }, async (req, reply) => {

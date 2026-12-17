@@ -16,5 +16,9 @@
     "typescript": "^5.6.0",
     "vitest": "^2.1.0",
     "tsx": "^4.19.0"
+  },
+  "overrides": {
+    "uuid": "^11.1.1",
+    "unzipper": "^0.12.5"
   }
 }

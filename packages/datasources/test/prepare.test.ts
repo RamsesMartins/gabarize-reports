@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DatasourceError, extractParamNames, mapDbType, prepareQuery } from '../src';
+import { guardSql } from '../src/guard';
 
 const SQL = 'SELECT * FROM vendas WHERE regiao = $P{regiao} AND valor > $P{min} AND valor < $P{min} + 1000';
 
@@ -139,5 +140,38 @@ describe('mapDbType', () => {
     expect(mapDbType('bit')).toBe('boolean');
     expect(mapDbType('varchar')).toBe('string');
     expect(mapDbType('text')).toBe('string');
+  });
+});
+
+describe('guardSql: funções de arquivo, rede e administração', () => {
+  const blocked = [
+    "SELECT pg_read_file('/etc/passwd')", "SELECT pg_read_binary_file('/etc/passwd')", "SELECT * FROM pg_ls_dir('/')", "SELECT pg_stat_file('/etc/passwd')",
+    "SELECT lo_import('/etc/passwd')", "SELECT lo_export(1, '/tmp/x')", "SELECT dblink('host=x', 'select 1')", "SELECT dblink_exec('x','y')",
+    'SELECT pg_terminate_backend(123)', 'SELECT pg_cancel_backend(123)', 'SELECT pg_reload_conf()', "SELECT set_config('x','y',false)",
+    "SELECT LOAD_FILE('/etc/passwd')", 'SELECT BENCHMARK(100000000, MD5(1))', "SELECT GET_LOCK('x', 600)", "SELECT sys_exec('id')",
+    "SELECT UTL_HTTP.request('http://x') FROM dual", 'SELECT * FROM OPENROWSET(BULK \'x\', SINGLE_CLOB) a',
+    'SELECT PG_READ_FILE(\'x\')', 'SELECT\npg_read_file\n(\'x\')',
+  ];
+  it.each(blocked)('bloqueia %s', (sql) => {
+    for (const d of ['postgres', 'mysql', 'mssql', 'oracle'] as const) expect(() => guardSql(sql, d)).toThrow(/não permitida|SELECT\/WITH|Múltiplas/);
+  });
+
+  it('não bloqueia o mesmo texto quando é dado (literal, identificador entre aspas ou comentário)', () => {
+    expect(() => guardSql("SELECT 'pg_read_file' AS fn, 'lo_import' AS x", 'postgres')).not.toThrow();
+    expect(() => guardSql('SELECT "load_file" FROM t', 'postgres')).not.toThrow();
+    expect(() => guardSql('SELECT `benchmark` FROM t', 'mysql')).not.toThrow();
+    expect(() => guardSql('SELECT 1 /* pg_read_file */', 'postgres')).not.toThrow();
+    expect(() => guardSql("SELECT * FROM t WHERE nome = 'dblink'", 'postgres')).not.toThrow();
+  });
+
+  it('comentário versionado do MySQL não chega ao banco (seria executado pelo servidor)', () => {
+    const segs = guardSql('SELECT 1 /*!50000 , SLEEP(100) */', 'mysql');
+    expect(segs.map((s) => s.text).join('')).not.toMatch(/SLEEP|50000|\/\*/);
+  });
+
+  it('consultas comuns continuam passando', () => {
+    for (const sql of ['SELECT a, b FROM t WHERE c = $1', 'WITH x AS (SELECT 1 AS n) SELECT n FROM x', 'SELECT COUNT(*), SUM(v) FROM t GROUP BY d', "SELECT now(), current_setting('TimeZone')"]) {
+      expect(() => guardSql(sql, 'postgres')).not.toThrow();
+    }
   });
 });

@@ -29,6 +29,14 @@ export interface Config {
   heartbeatMs: number;
   /** Quanto uma execução pode esperar na fila antes de falhar. */
   queueMaxWaitMs: number;
+  /** Confiar em X-Forwarded-* (atrás de proxy/balanceador): o IP do cliente passa a ser o real. */
+  trustProxy: boolean;
+  /** 'silent' desliga os logs. */
+  logLevel: string;
+  /** Tentativas de login por minuto e por IP (atrás de NAT corporativo muita gente divide o mesmo IP). */
+  loginRateMax: number;
+  /** Falhas de login numa mesma conta, em 15 min, até bloquear a conta temporariamente. */
+  loginLockMax: number;
   bootstrapAdmin?: { email: string; password: string };
 }
 
@@ -64,6 +72,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     maxActivePerUser: Number(env.GZ_MAX_ACTIVE_PER_USER ?? 5),
     heartbeatMs: Number(env.GZ_HEARTBEAT_MS ?? 5000),
     queueMaxWaitMs: Number(env.GZ_QUEUE_MAX_WAIT_MS ?? 600_000),
+    trustProxy: (env.GZ_TRUST_PROXY ?? 'false') === 'true',
+    logLevel: env.GZ_LOG_LEVEL ?? 'info',
+    loginRateMax: Number(env.GZ_LOGIN_RATE_MAX ?? 120),
+    loginLockMax: Number(env.GZ_LOGIN_LOCK_MAX ?? 10),
     bootstrapAdmin:
       env.GZ_ADMIN_EMAIL && env.GZ_ADMIN_PASSWORD
         ? { email: env.GZ_ADMIN_EMAIL, password: env.GZ_ADMIN_PASSWORD }

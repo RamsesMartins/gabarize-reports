@@ -2,8 +2,21 @@ import { DatasourceError } from './errors';
 import { scanSql, type Segment } from './sql-scanner';
 import type { Dialect } from './types';
 
-const FORBIDDEN =
-  /\b(INSERT|UPDATE|DELETE|MERGE|DROP|ALTER|CREATE|TRUNCATE|GRANT|REVOKE|EXEC|EXECUTE|CALL|INTO|COPY|OUTFILE|DUMPFILE|OPENROWSET|OPENQUERY|OPENDATASOURCE|SHUTDOWN|DBMS_\w+|UTL_\w+|XP_\w+|SP_\w+)\b/i;
+const FORBIDDEN = new RegExp(
+  '\\b(' + [
+    // escrita e DDL
+    'INSERT', 'UPDATE', 'DELETE', 'MERGE', 'DROP', 'ALTER', 'CREATE', 'TRUNCATE', 'GRANT', 'REVOKE',
+    'EXEC', 'EXECUTE', 'CALL', 'INTO', 'COPY', 'OUTFILE', 'DUMPFILE', 'SHUTDOWN',
+    // origens externas / procedimentos de sistema (SQL Server, Oracle)
+    'OPENROWSET', 'OPENQUERY', 'OPENDATASOURCE', 'DBMS_\\w+', 'UTL_\\w+', 'XP_\\w+', 'SP_\\w+',
+    // arquivos, rede e administração do servidor (PostgreSQL)
+    'PG_READ_\\w+', 'PG_LS_\\w+', 'PG_STAT_FILE', 'LO_IMPORT', 'LO_EXPORT', 'LO_PUT', 'LO_CREAT', 'LO_UNLINK',
+    'DBLINK\\w*', 'PG_TERMINATE_BACKEND', 'PG_CANCEL_BACKEND', 'PG_RELOAD_CONF', 'PG_ROTATE_LOGFILE', 'SET_CONFIG',
+    // arquivos, execução e travas (MySQL)
+    'LOAD_FILE', 'SYS_EXEC', 'SYS_EVAL', 'BENCHMARK', 'GET_LOCK',
+  ].join('|') + ')\\b',
+  'i',
+);
 
 /**
  * Defesa em profundidade: aceita apenas uma instrução SELECT/WITH, sem comandos de escrita.

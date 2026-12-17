@@ -31,6 +31,10 @@ declare module 'fastify' {
   interface FastifyRequest {
     auth: AuthUser;
   }
+  interface FastifyInstance {
+    /** Todas as rotas registradas (para o teste que garante que nenhuma ficou sem autenticação). */
+    routeTable: { method: string; url: string }[];
+  }
 }
 
 export interface Deps {
@@ -46,8 +50,43 @@ export interface Deps {
 
 const DATASOURCE_STATUS = STATUS_FOR_CODE;
 
+/** Campos que nunca vão para o log: o log pode parar em ferramentas de terceiros. */
+export const LOG_REDACT = ['req.headers.authorization', 'req.headers.cookie', 'headers.authorization', 'headers.cookie', '*.password', '*.token'];
+
+const CSP_APP = [
+  "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", "img-src 'self' data: blob:", "font-src 'self' data:",
+  "connect-src 'self'", "frame-src 'self' blob:", "object-src 'self' blob:", "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'",
+].join('; ');
+// arquivo HTML gerado (contém dados do banco): se alguém o abrir direto, nada executa e nada sai para a rede
+const CSP_GENERATED = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox; frame-ancestors 'none'";
+
+function registerSecurityHeaders(app: FastifyInstance) {
+  app.addHook('onSend', async (req, reply, payload) => {
+    reply.header('X-Content-Type-Options', 'nosniff');
+    reply.header('X-Frame-Options', 'DENY');
+    reply.header('Referrer-Policy', 'no-referrer');
+    reply.header('Cross-Origin-Opener-Policy', 'same-origin');
+    reply.header('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=()');
+    if (req.protocol === 'https') reply.header('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    const isApi = req.url.startsWith('/api/');
+    const type = String(reply.getHeader('content-type') ?? '');
+    if (type.startsWith('text/html')) reply.header('Content-Security-Policy', isApi ? CSP_GENERATED : CSP_APP);
+    if (isApi) reply.header('Cache-Control', 'no-store'); // respostas da API têm dados do usuário
+    return payload;
+  });
+}
+
 export async function buildApp(config: Config, db: Db, manager: DatasourceManager, boss: PgBoss): Promise<FastifyInstance> {
-  const app = Fastify({ logger: false, bodyLimit: 5 * 1024 * 1024 });
+  const app = Fastify({
+    // nunca registra o token: o log pode ir parar em ferramentas de terceiros
+    logger: config.logLevel === 'silent' ? false : { level: config.logLevel, redact: LOG_REDACT },
+    trustProxy: config.trustProxy,
+    bodyLimit: 5 * 1024 * 1024,
+  });
+  registerSecurityHeaders(app);
+  const routeTable: { method: string; url: string }[] = [];
+  app.addHook('onRoute', (r) => { for (const m of [r.method].flat()) if (m !== 'HEAD') routeTable.push({ method: m, url: r.url }); });
+  app.decorate('routeTable', routeTable);
   await app.register(fastifyJwt, { secret: config.jwtSecret, sign: { expiresIn: config.jwtExpiresIn } });
   await app.register(rateLimit, { global: false });
 
@@ -115,7 +154,7 @@ export async function buildApp(config: Config, db: Db, manager: DatasourceManage
   }
 
   const deps: Deps = { config, db, manager, boss, audit, guard };
-  app.get('/api/health', async () => ({ status: 'ok' }));
+  app.get('/api/health', { logLevel: 'warn' }, async () => ({ status: 'ok' })); // sem ruído no log
   await app.register(async (api) => {
     authRoutes(api, deps);
     userRoutes(api, deps);
