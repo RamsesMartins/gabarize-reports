@@ -1,0 +1,20 @@
+# Base MySQL de testes: supermercado (alimentos + eletrônicos). Só para desenvolvimento.
+services:
+  mysql-varejo:
+    image: mysql:8.0
+    container_name: gz-varejo-mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: root_varejo
+      MYSQL_DATABASE: varejo
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_0900_ai_ci", "--default-time-zone=-03:00"]
+    ports: ["53307:3306"]
+    volumes:
+      - ./schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - varejo-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-proot_varejo"]
+      interval: 3s
+      timeout: 3s
+      retries: 40
+volumes:
+  varejo-data:
