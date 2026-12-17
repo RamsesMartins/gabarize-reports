@@ -1,0 +1,44 @@
+import type { TemplateInput } from '@gabarize/engine';
+
+interface Field {
+  name: string;
+  type: 'string' | 'number' | 'date' | 'boolean';
+}
+
+const CONTENT_WIDTH = 523; // A4 retrato com margens de 36pt
+
+/** Template inicial para um relatório novo: título, cabeçalho de colunas e detalhe com os campos do dataset. */
+export function starterTemplate(name: string, fields: Field[]): TemplateInput {
+  const cols = fields.slice(0, 8);
+  const w = cols.length ? CONTENT_WIDTH / cols.length : CONTENT_WIDTH;
+  return {
+    schemaVersion: 1,
+    name,
+    page: { size: 'A4', orientation: cols.length > 5 ? 'landscape' : 'portrait', margins: { top: 36, right: 36, bottom: 36, left: 36 } },
+    styles: { th: { bold: true, background: '#1f2937', color: '#ffffff', padding: 4, valign: 'middle' } },
+    parameters: [],
+    fields: fields.map((f) => ({ name: f.name, type: f.type })),
+    bands: {
+      title: { height: 36, elements: [{ type: 'text', x: 0, y: 0, width: CONTENT_WIDTH, height: 28, text: name, style: { fontSize: 18, bold: true } }] },
+      columnHeader: {
+        height: 20,
+        elements: cols.map((f, i) => ({
+          type: 'text' as const, x: i * w, y: 0, width: w, height: 20, text: f.name, styleRef: 'th',
+          style: f.type === 'number' ? { align: 'right' as const } : undefined,
+        })),
+      },
+      detail: {
+        height: 16,
+        elements: cols.map((f, i) => ({
+          type: 'text' as const, x: i * w, y: 0, width: w, height: 16, stretch: true, text: `{{ F.${f.name} }}`,
+          format: f.type === 'number' ? ('number' as const) : f.type === 'date' ? ('date' as const) : undefined,
+          style: f.type === 'number' ? { align: 'right' as const } : undefined,
+        })),
+      },
+      pageFooter: {
+        height: 20,
+        elements: [{ type: 'text', x: 0, y: 5, width: CONTENT_WIDTH, height: 14, text: 'Página {{ PAGE_NUMBER }} de {{ PAGE_COUNT }}', style: { fontSize: 8, align: 'right', color: '#6b7280' } }],
+      },
+    },
+  };
+}

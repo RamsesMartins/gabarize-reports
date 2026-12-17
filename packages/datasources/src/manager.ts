@@ -57,7 +57,7 @@ export class DatasourceManager {
     const e: Entry = {
       fingerprint,
       connector: createConnector(cfg),
-      gate: new Semaphore(this.opts.maxConcurrent ?? 10),
+      gate: new Semaphore(cfg.maxConcurrent ?? this.opts.maxConcurrent ?? 10),
     };
     this.entries.set(id, e);
     return e;

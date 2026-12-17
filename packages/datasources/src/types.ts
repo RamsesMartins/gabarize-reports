@@ -15,6 +15,8 @@ export interface ConnectionConfig {
   trustServerCertificate?: boolean;
   /** Tamanho máximo do pool. Padrão 10. */
   poolMax?: number;
+  /** Execuções simultâneas permitidas nesta conexão (usado pelo DatasourceManager). */
+  maxConcurrent?: number;
 }
 
 export interface PreparedQuery {

@@ -37,7 +37,7 @@ deploy/                # docker-compose, Dockerfiles                            
 | **M0 Fundação** | Monorepo, TS estrito, lint, CI, docker-compose (Postgres) | `npm test` e `npm run typecheck` verdes no CI |
 | **M1 Engine** ✅ concluído | Schema, expressões, grupos, variáveis, stretch, paginação, HTML/PDF/XLSX, testes | Template de exemplo gera PDF/XLSX/HTML com várias páginas, subtotais e `PAGE_COUNT` corretos |
 | **M2 Datasources** ✅ concluído | Conectores pg/mysql/mssql/oracle, tradução `$P{}`, read-only, timeout, limite de linhas, pool por conexão, introspecção, `AsyncIterable` de linhas | Mesma query parametrizada roda nos 4 bancos (testcontainers) |
-| **M3 API e metadados** | Migrações, usuários/perfis, CRUD de conexões/datasets/relatórios, credenciais criptografadas (AES-GCM), versionamento de template | CRUD coberto por testes; senha de conexão nunca volta pela API |
+| **M3 API e metadados** ✅ concluído | Migrações, usuários/perfis, CRUD de conexões/datasets/relatórios, credenciais criptografadas (AES-GCM), versionamento de template | CRUD coberto por testes; senha de conexão nunca volta pela API |
 | **M4 Execução** | `pg-boss`, workers, limite de concorrência por conexão, histórico, download, auditoria | 200 execuções simultâneas sem estourar o pool do banco do cliente |
 | **M5 Designer** | Canvas com bandas, réguas/grid/snap, paleta, propriedades, árvore de campos/parâmetros, editor de expressões, desfazer/refazer, preview com dados reais | TI monta o relatório de exemplo do zero sem editar JSON |
 | **M6 Catálogo e viewer** | Lista com busca, formulário de parâmetros gerado do template, preview paginado, export | Usuário sem permissão não vê/roda o relatório |
@@ -76,3 +76,28 @@ docker compose -f docker-compose.test.yml up -d --wait   # postgres, mysql, mssq
 npm run test:integration
 ```
 O SQL Server é amd64: em Apple Silicon roda emulado (mais lento).
+
+## 8. Notas do M3 (API)
+
+**Stack**: Fastify 5 + `pg` puro com migrações SQL (`apps/api/src/migrations`, aplicadas no start, com lock) — sem ORM, para reduzir dependências na instalação on-premise. Login próprio (scrypt + JWT); SSO/OIDC fica para depois.
+
+**Papéis**: `admin` (tudo, inclusive usuários) · `designer` (conexões, datasets, relatórios, permissões; executa qualquer versão) · `viewer` (catálogo e execução do que foi liberado).
+
+| Área | Endpoints (`/api`) |
+|---|---|
+| Auth | `POST /auth/login` (rate limit 10/min) · `GET /auth/me` |
+| Usuários | `GET/POST /users` · `PATCH /users/:id` (admin; não pode desativar a si mesmo) |
+| Conexões | CRUD `/connections` · `POST /:id/test` · `GET /:id/schema` |
+| Datasets | CRUD `/datasets` · `POST /:id/describe` · `POST /:id/preview` |
+| Relatórios | CRUD `/reports` · `GET/POST /:id/versions` · `POST /:id/publish` · `/unpublish` · `GET/PUT /:id/grants` |
+| Execução | `GET /catalog` · `POST /reports/:id/execute` (`pdf`/`xlsx`/`html`) · `GET /executions` |
+
+**Regras que valem a pena lembrar**
+- Salvar no designer cria uma **versão**; usuários comuns só executam a **publicada**. Publicar exige que todo `$P{x}` do SQL do dataset esteja declarado nos parâmetros do relatório.
+- Relatório sem acesso responde **404** (não 403), para não revelar que existe.
+- Senhas de conexão: AES-256-GCM com `GZ_SECRET_KEY`; nunca voltam pela API. **Perder a chave = recadastrar as senhas.** Atualizar uma conexão sem enviar `password` mantém a atual.
+- Parâmetros são validados e convertidos **antes** de consultar o banco do cliente.
+- Cada execução grava histórico (`executions`); operações sensíveis gravam `audit_log` (sem senhas).
+- A execução do M3 é **síncrona** (a requisição espera o arquivo). A fila assíncrona, com histórico/download posterior, é o M4.
+
+**Rodar**: copie `apps/api/.env.example`, preencha as chaves e `npm run start -w @gabarize/api`. Testes: `docker compose -f deploy/docker-compose.dev.yml up -d --wait` e `npm test`.
