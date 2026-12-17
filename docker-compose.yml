@@ -1,0 +1,48 @@
+# Aplicação completa: Postgres de metadados + Gabarize (API, worker e interface).
+#
+#   cp .env.example .env     # preencha os segredos (comandos no arquivo)
+#   docker compose up -d --build
+#   abrir http://localhost:3000
+#
+# O Postgres daqui guarda só os metadados do Gabarize (relatórios, usuários, execuções).
+# Os bancos dos relatórios são cadastrados pela interface (Conexões). Para um banco rodando
+# na própria máquina, use o host `host.docker.internal` no cadastro da conexão.
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: gz
+      POSTGRES_DB: gz
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD no .env}
+    volumes:
+      - gz_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gz -d gz"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "${GZ_PORT:-3000}:3000"
+    environment:
+      DATABASE_URL: postgres://gz:${POSTGRES_PASSWORD}@postgres:5432/gz
+      GZ_SECRET_KEY: ${GZ_SECRET_KEY:?defina GZ_SECRET_KEY no .env}
+      GZ_JWT_SECRET: ${GZ_JWT_SECRET:?defina GZ_JWT_SECRET no .env}
+      GZ_ADMIN_EMAIL: ${GZ_ADMIN_EMAIL:-admin@example.com}
+      GZ_ADMIN_PASSWORD: ${GZ_ADMIN_PASSWORD:-}
+      GZ_WORKER_CONCURRENCY: ${GZ_WORKER_CONCURRENCY:-4}
+      GZ_MAX_ROWS: ${GZ_MAX_ROWS:-100000}
+      GZ_QUERY_TIMEOUT_MS: ${GZ_QUERY_TIMEOUT_MS:-60000}
+      GZ_FILE_RETENTION_DAYS: ${GZ_FILE_RETENTION_DAYS:-7}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+volumes:
+  gz_pgdata:

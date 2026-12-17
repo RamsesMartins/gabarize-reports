@@ -1,5 +1,8 @@
 import fastifyJwt from '@fastify/jwt';
 import rateLimit from '@fastify/rate-limit';
+import fastifyStatic from '@fastify/static';
+import { existsSync } from 'node:fs';
+import { resolve, sep } from 'node:path';
 import { DatasourceError, DatasourceManager } from '@gabarize/datasources';
 import { ParameterError } from '@gabarize/engine';
 import type { PgBoss } from 'pg-boss';
@@ -91,7 +94,25 @@ export async function buildApp(config: Config, db: Db, manager: DatasourceManage
     console.error(err);
     return send(500, 'INTERNAL', 'Erro interno');
   });
-  app.setNotFoundHandler((_req, reply) => reply.status(404).send({ error: { code: 'NOT_FOUND', message: 'Rota não encontrada' } }));
+  const notFound = (reply: FastifyReply) => reply.status(404).send({ error: { code: 'NOT_FOUND', message: 'Rota não encontrada' } });
+  app.setNotFoundHandler((_req, reply) => notFound(reply));
+
+  // Interface (build do apps/web): arquivos estáticos + fallback para o index.html (rotas do React Router)
+  if (config.webDir) {
+    const root = resolve(config.webDir);
+    if (!existsSync(resolve(root, 'index.html'))) throw new Error(`GZ_WEB_DIR sem index.html: ${root}`);
+    await app.register(fastifyStatic, {
+      root, wildcard: false, index: ['index.html'], cacheControl: false,
+      // index.html sempre revalidado; arquivos em /assets têm hash no nome (o Vite gera), então podem ficar em cache
+      setHeaders: (res, path) => {
+        res.header('cache-control', path.includes(`${sep}assets${sep}`) ? 'public, max-age=31536000, immutable' : 'no-cache');
+      },
+    });
+    app.get('/*', (req, reply) => {
+      if (req.url.startsWith('/api/')) return notFound(reply);
+      return reply.header('cache-control', 'no-cache').sendFile('index.html');
+    });
+  }
 
   const deps: Deps = { config, db, manager, boss, audit, guard };
   app.get('/api/health', async () => ({ status: 'ok' }));

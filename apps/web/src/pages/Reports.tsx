@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api, errorText, type Dataset, type ReportRow } from '../api';
+import { AccessModal } from './AccessModal';
 
 export function Reports() {
   const nav = useNavigate();
@@ -10,6 +11,7 @@ export function Reports() {
   const [name, setName] = useState('');
   const [datasetId, setDatasetId] = useState('');
   const [error, setError] = useState('');
+  const [access, setAccess] = useState<ReportRow | null>(null);
 
   const load = () => {
     api.get<ReportRow[]>('/reports').then(setRows).catch((e) => setError(errorText(e)));
@@ -54,7 +56,7 @@ export function Reports() {
       )}
       <div className="card table-card">
         <table>
-          <thead><tr><th>Nome</th><th>Dataset</th><th>Versão</th><th>Publicada</th><th>Atualizado</th><th /></tr></thead>
+          <thead><tr><th>Nome</th><th>Dataset</th><th>Versão</th><th>Publicada</th><th>Acesso</th><th>Atualizado</th><th /></tr></thead>
           <tbody>
             {rows?.map((r) => (
               <tr key={r.id}>
@@ -62,15 +64,17 @@ export function Reports() {
                 <td>{datasets.find((d) => d.id === r.datasetId)?.name ?? '—'}</td>
                 <td>{r.latestVersion ?? '—'}</td>
                 <td>{r.publishedVersion ? <span className="badge ok">v{r.publishedVersion}</span> : <span className="badge">rascunho</span>}</td>
+                <td className="small">{r.visibility === 'all_users' ? 'Todos' : 'Restrito'}</td>
                 <td className="muted">{new Date(r.updatedAt).toLocaleString('pt-BR')}</td>
-                <td className="right"><button className="btn ghost danger" onClick={() => remove(r)}>Excluir</button></td>
+                <td className="right nowrap"><Link className="btn small" to={`/run/${r.id}`}>Executar</Link> <button className="btn small" onClick={() => setAccess(r)}>Acesso</button> <button className="btn ghost danger" onClick={() => remove(r)}>Excluir</button></td>
               </tr>
             ))}
-            {rows?.length === 0 && <tr><td colSpan={6} className="muted center-text">Nenhum relatório ainda.</td></tr>}
-            {!rows && <tr><td colSpan={6} className="muted center-text">Carregando…</td></tr>}
+            {rows?.length === 0 && <tr><td colSpan={7} className="muted center-text">Nenhum relatório ainda.</td></tr>}
+            {!rows && <tr><td colSpan={7} className="muted center-text">Carregando…</td></tr>}
           </tbody>
         </table>
       </div>
+      {access && <AccessModal report={access} onClose={() => setAccess(null)} onSaved={() => { setAccess(null); load(); }} />}
     </>
   );
 }

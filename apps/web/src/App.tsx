@@ -1,10 +1,14 @@
 import { Navigate, NavLink, Outlet, Route, Routes } from 'react-router-dom';
 import { useAuth } from './auth';
 import { Designer } from './designer/Designer';
+import { Catalog } from './pages/Catalog';
 import { Connections } from './pages/Connections';
 import { Datasets } from './pages/Datasets';
 import { Login } from './pages/Login';
+import { Executions } from './pages/Executions';
 import { Reports } from './pages/Reports';
+import { Run } from './pages/Run';
+import { Users } from './pages/Users';
 
 function Shell() {
   const { user, logout } = useAuth();
@@ -13,13 +17,17 @@ function Shell() {
     <div className="shell">
       <header className="topbar">
         <div className="brand"><span className="logo">G</span> Gabarize Reports</div>
-        {tech && (
-          <nav>
-            <NavLink to="/reports">Relatórios</NavLink>
+        <nav>
+          <NavLink to="/" end>Catálogo</NavLink>
+          <NavLink to="/executions">{tech ? 'Execuções' : 'Minhas execuções'}</NavLink>
+          {tech && <>
+            <span className="nav-sep" />
+            <NavLink to="/reports">Designer</NavLink>
             <NavLink to="/datasets">Datasets</NavLink>
             <NavLink to="/connections">Conexões</NavLink>
-          </nav>
-        )}
+          </>}
+          {user!.role === 'admin' && <NavLink to="/users">Usuários</NavLink>}
+        </nav>
         <div className="spacer" />
         <span className="muted">{user!.name} · {user!.role === 'admin' ? 'Administrador' : user!.role === 'designer' ? 'TI' : 'Usuário'}</span>
         <button className="btn ghost" onClick={logout}>Sair</button>
@@ -37,17 +45,6 @@ function Private({ tech }: { tech?: boolean }) {
   return <Outlet />;
 }
 
-function Home() {
-  const { user } = useAuth();
-  if (user!.role !== 'viewer') return <Navigate to="/reports" replace />;
-  return (
-    <div className="card empty">
-      <h2>Catálogo de relatórios</h2>
-      <p className="muted">A execução pelos usuários (escolher o relatório, preencher os parâmetros e baixar) é a próxima etapa do projeto.</p>
-    </div>
-  );
-}
-
 export function App() {
   return (
     <Routes>
@@ -57,8 +54,11 @@ export function App() {
       </Route>
       <Route element={<Private />}>
         <Route element={<Shell />}>
-          <Route index element={<Home />} />
+          <Route index element={<Catalog />} />
+          <Route path="/run/:id" element={<Run />} />
+          <Route path="/executions" element={<Executions />} />
           <Route element={<Private tech />}>
+            <Route path="/users" element={<Users />} />
             <Route path="/reports" element={<Reports />} />
             <Route path="/datasets" element={<Datasets />} />
             <Route path="/connections" element={<Connections />} />

@@ -40,7 +40,7 @@ deploy/                # docker-compose, Dockerfiles                            
 | **M3 API e metadados** ✅ concluído | Migrações, usuários/perfis, CRUD de conexões/datasets/relatórios, credenciais criptografadas (AES-GCM), versionamento de template | CRUD coberto por testes; senha de conexão nunca volta pela API |
 | **M4 Execução** ✅ concluído | `pg-boss`, workers, limite de concorrência por conexão, histórico, download, auditoria | 200 execuções simultâneas sem estourar o pool do banco do cliente |
 | **M5 Designer** ✅ concluído | Canvas com bandas, réguas/grid/snap, paleta, propriedades, árvore de campos/parâmetros, editor de expressões, desfazer/refazer, preview com dados reais | TI monta o relatório de exemplo do zero sem editar JSON |
-| **M6 Catálogo e viewer** | Lista com busca, formulário de parâmetros gerado do template, preview paginado, export | Usuário sem permissão não vê/roda o relatório |
+| **M6 Catálogo e viewer** ✅ concluído | Lista com busca, formulário de parâmetros gerado do template, preview paginado, export | Usuário sem permissão não vê/roda o relatório |
 | **M7 Hardening** | Teste de carga, revisão de segurança, backup/restore, docs de instalação | Checklist de segurança fechado; instalação em máquina limpa em < 15 min |
 
 M5 é o maior risco de prazo e começa assim que o schema do M1 estabilizar (em paralelo com M2–M4).
@@ -151,3 +151,24 @@ O SQL Server é amd64: em Apple Silicon roda emulado (mais lento).
 - Seleção múltipla, alinhar/distribuir e régua vertical ficaram fora do MVP.
 - Tipos dos parâmetros iniciais são `string`; o TI ajusta (ex.: Data) no painel.
 - Testes automatizados da interface cobrem modelo e store; o canvas foi validado manualmente no navegador (sem E2E automatizado ainda).
+
+
+## 11. Notas do M6 (catálogo e execução pelo usuário)
+
+**Entregue** (`apps/web`), sem mudança de contrato na API de execução:
+- **Catálogo** com busca (ignora acento e caixa) só com o que o usuário pode executar (publicado e liberado); estado vazio explicado.
+- **Execução** (`/run/:id`): formulário gerado dos parâmetros do relatório (data, número, texto, sim/não; rótulo, obrigatório e padrão), com validação antes de enviar (inclui "fim não pode ser antes do início"). Último filtro usado fica lembrado por usuário e relatório. Formatos **Tela** (HTML paginado em `iframe sandbox`), **PDF** (visualizador do navegador) e **Excel** (baixa). Mostra fila/gerando/concluído com linhas e tempo, permite cancelar, e traduz erros técnicos (timeout, limite de linhas, banco indisponível) em orientação.
+- **Histórico** ("Minhas execuções"; admin/TI veem todas, com o usuário): filtros usados, resultado, download, cancelar e "Executar de novo" com os mesmos filtros. Atualiza sozinho enquanto há execução em andamento.
+- **Administração**: tela de **Usuários** (admin: criar, perfil, ativar/desativar, redefinir senha) e **Acesso** por relatório (todos os usuários ou pessoas escolhidas), com aviso se o relatório não está publicado.
+- Navegação por perfil: usuário comum só vê Catálogo e Minhas execuções.
+
+**Critério de aceite** ("usuário sem permissão não vê/roda"): verificado na interface com dois usuários comuns — a Maria (liberada) vê, gera em tela/PDF e vê o histórico; o João (não liberado) tem catálogo vazio e, ao abrir o endereço direto, recebe "não encontrado" (a API responde 404, e não 403, para não revelar que o relatório existe). Coberto também por testes de API (`usuário sem liberação não executa`).
+
+**Ajustes feitos por causa do uso real**
+- O relatório inicial passou a inferir `date` para parâmetros como `inicio`, `fim`, `data_*` (antes todo parâmetro era texto) e a formatar `int`/`bigint` sem casas decimais (contagens apareciam "4,00").
+- Filtros no histórico seguem a ordem declarada no relatório.
+
+**Limitações conhecidas**
+- Não há agendamento nem envio por e-mail (fora do MVP).
+- A tela mostra HTML paginado, mas não há navegação por página: usa-se a rolagem do navegador.
+- Os testes automatizados da interface cobrem a lógica (formulário, resumo, busca); as telas foram validadas manualmente no navegador.

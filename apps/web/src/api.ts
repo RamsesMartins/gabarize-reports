@@ -57,4 +57,32 @@ export interface Dataset {
 export interface ReportRow { id: string; name: string; description: string | null; datasetId: string; visibility: string; publishedVersion: number | null; latestVersion: number | null; updatedAt: string }
 export interface VersionRow { version: number; comment: string | null; createdAt: string; createdBy: string | null }
 
+export interface CatalogItem { id: string; name: string; description: string | null; version: number; parameters: import('./run/params').ParamDef[] }
+export interface ExecutionRow {
+  id: string; reportId: string; reportName: string; version: number; format: 'pdf' | 'xlsx' | 'html';
+  status: import('./run/params').ExecStatus; rowCount: number | null; bytes: number | null; error: string | null; errorCode: string | null;
+  params: Record<string, unknown> | null; userName: string | null; enqueuedAt: string; startedAt: string | null; finishedAt: string | null; fileAvailable: boolean;
+}
+export interface UserRow { id: string; email: string; name: string; role: User['role']; active: boolean }
+
+/** Baixa um arquivo autenticado (o token vai no cabeçalho, então não dá para usar <a href> direto). */
+export async function fetchFile(path: string): Promise<{ blob: Blob; filename: string; rowCount: number }> {
+  const res = await fetch(`/api${path}`, { headers: token ? { authorization: `Bearer ${token}` } : {} });
+  if (!res.ok) {
+    const e = (await res.json().catch(() => null))?.error;
+    throw new ApiError(res.status, e?.code ?? 'ERROR', e?.message ?? `Erro ${res.status}`);
+  }
+  const cd = res.headers.get('content-disposition') ?? '';
+  const filename = /filename="([^"]+)"/.exec(cd)?.[1] ?? 'relatorio';
+  return { blob: await res.blob(), filename, rowCount: Number(res.headers.get('x-row-count') ?? 0) };
+}
+
+export function saveBlob(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = filename;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
 export const errorText = (e: unknown) => (e instanceof ApiError ? e.message : e instanceof Error ? e.message : String(e));

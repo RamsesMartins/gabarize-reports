@@ -1,0 +1,126 @@
+/** Lógica pura da execução pelo usuário: formulário de parâmetros, resumo e formatação. */
+
+export interface ParamDef {
+  name: string;
+  type: 'string' | 'number' | 'date' | 'boolean';
+  label?: string;
+  required?: boolean;
+  default?: string | number | boolean | null;
+}
+
+export type FormValues = Record<string, string>;
+
+export const labelOf = (p: ParamDef) => p.label?.trim() || p.name;
+
+/** Valores iniciais: o último usado (se ainda for válido para o parâmetro), senão o padrão do relatório. */
+export function initialValues(defs: ParamDef[], saved: FormValues = {}): FormValues {
+  const out: FormValues = {};
+  for (const p of defs) {
+    const s = saved[p.name];
+    out[p.name] = s !== undefined && s !== '' ? s : p.default == null ? '' : String(p.default);
+  }
+  return out;
+}
+
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const isRealDate = (s: string) => {
+  if (!DATE.test(s)) return false;
+  const d = new Date(`${s}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
+};
+
+/** Converte o que foi digitado nos tipos do relatório. Devolve os erros por parâmetro para mostrar ao lado do campo. */
+export function buildParams(defs: ParamDef[], values: FormValues): { params: Record<string, unknown>; errors: Record<string, string> } {
+  const params: Record<string, unknown> = {};
+  const errors: Record<string, string> = {};
+  for (const p of defs) {
+    const raw = (values[p.name] ?? '').trim();
+    if (raw === '') {
+      if (p.required) errors[p.name] = 'Obrigatório';
+      continue;
+    }
+    if (p.type === 'number') {
+      const n = Number(raw.replace(',', '.'));
+      if (!Number.isFinite(n)) errors[p.name] = 'Informe um número';
+      else params[p.name] = n;
+    } else if (p.type === 'date') {
+      if (!isRealDate(raw)) errors[p.name] = 'Data inválida';
+      else params[p.name] = raw;
+    } else if (p.type === 'boolean') {
+      params[p.name] = raw === 'true';
+    } else {
+      params[p.name] = raw;
+    }
+  }
+  // intervalos: "inicio/fim", "de/ate", "start/end" — fim antes do início é quase sempre engano
+  const pairs: [string, string][] = [['inicio', 'fim'], ['data_inicio', 'data_fim'], ['de', 'ate'], ['start', 'end']];
+  for (const [a, b] of pairs) {
+    const da = defs.find((p) => p.name === a && p.type === 'date'), db = defs.find((p) => p.name === b && p.type === 'date');
+    if (da && db && typeof params[a] === 'string' && typeof params[b] === 'string' && (params[b] as string) < (params[a] as string) && !errors[b]) {
+      errors[b] = `Deve ser igual ou posterior a ${labelOf(da)}`;
+    }
+  }
+  return { params, errors };
+}
+
+const fmtDateBR = (s: string) => (DATE.test(s) ? s.split('-').reverse().join('/') : s);
+
+/** "inicio: 01/01/2026 · fim: 31/03/2026" — para o histórico. */
+export function summarizeParams(defs: ParamDef[], params: Record<string, unknown> | null | undefined): string {
+  if (!params) return '—';
+  const labels = Object.fromEntries(defs.map((d) => [d.name, labelOf(d)]));
+  // na ordem em que o relatório declara os filtros; os desconhecidos vão por último
+  const order = new Map(defs.map((d, i) => [d.name, i]));
+  const entries = Object.entries(params).sort(([a], [b]) => (order.get(a) ?? 1e9) - (order.get(b) ?? 1e9));
+  const parts = entries.map(([k, v]) => {
+    const val = typeof v === 'boolean' ? (v ? 'sim' : 'não') : typeof v === 'string' ? fmtDateBR(v) : String(v);
+    return `${labels[k] ?? k}: ${val}`;
+  });
+  return parts.length ? parts.join(' · ') : 'sem parâmetros';
+}
+
+export type ExecStatus = 'queued' | 'running' | 'success' | 'error' | 'canceled';
+export const isFinal = (s: ExecStatus) => s === 'success' || s === 'error' || s === 'canceled';
+
+export const STATUS_LABEL: Record<ExecStatus, string> = {
+  queued: 'Na fila', running: 'Gerando…', success: 'Concluído', error: 'Falhou', canceled: 'Cancelado',
+};
+
+export function durationText(startedAt: string | null, finishedAt: string | null, now = Date.now()): string {
+  if (!startedAt) return '—';
+  const ms = (finishedAt ? Date.parse(finishedAt) : now) - Date.parse(startedAt);
+  if (!Number.isFinite(ms) || ms < 0) return '—';
+  if (ms < 1000) return `${ms} ms`;
+  const s = ms / 1000;
+  return s < 60 ? `${s.toFixed(1).replace('.', ',')} s` : `${Math.floor(s / 60)} min ${Math.round(s % 60)} s`;
+}
+
+export function bytesText(n: number | null | undefined): string {
+  if (n == null) return '—';
+  if (n < 1024) return `${n} B`;
+  if (n < 1048576) return `${(n / 1024).toFixed(0)} KB`;
+  return `${(n / 1048576).toFixed(1).replace('.', ',')} MB`;
+}
+
+/** Busca por palavras (sem acentos e sem diferenciar maiúsculas) no nome e na descrição. */
+export function matchesSearch(text: string, query: string): boolean {
+  const norm = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const hay = norm(text);
+  return norm(query).split(/\s+/).filter(Boolean).every((w) => hay.includes(w));
+}
+
+export const FORMAT_LABEL = { pdf: 'PDF', xlsx: 'Excel', html: 'Tela' } as const;
+/** O que o arquivo baixado é (a "Tela" baixa um HTML). */
+export const DOWNLOAD_LABEL = { pdf: 'PDF', xlsx: 'Excel', html: 'HTML' } as const;
+export type RunFormat = keyof typeof FORMAT_LABEL;
+
+/** Mensagens de erro de execução que o usuário comum consegue entender. */
+export function friendlyError(code: string | null | undefined, message: string | null | undefined): string {
+  switch (code) {
+    case 'TIMEOUT': return 'A consulta demorou demais. Tente um período menor.';
+    case 'ROW_LIMIT': return 'O resultado é grande demais. Tente um período menor ou mais filtros.';
+    case 'CONNECTION': return 'Não foi possível acessar o banco de dados agora. Tente novamente em instantes.';
+    case 'INTERRUPTED': return 'A geração foi interrompida. Execute novamente.';
+    default: return message || 'Não foi possível gerar o relatório.';
+  }
+}

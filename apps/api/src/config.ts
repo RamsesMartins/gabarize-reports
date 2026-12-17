@@ -17,6 +17,8 @@ export interface Config {
   workerConcurrency: number;
   /** Roda um worker dentro do processo da API (instalações pequenas). */
   embeddedWorker: boolean;
+  /** Pasta do build da interface (apps/web/dist). Se definida, a API também serve a interface. */
+  webDir?: string;
   /** Tamanho máximo do arquivo gerado. */
   maxFileBytes: number;
   /** Por quantos dias o arquivo gerado fica disponível para download. */
@@ -55,6 +57,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     queryTimeoutMs: Number(env.GZ_QUERY_TIMEOUT_MS ?? 60_000),
     defaultMaxConcurrent: Number(env.GZ_MAX_CONCURRENT ?? 10),
     workerConcurrency: Number(env.GZ_WORKER_CONCURRENCY ?? 4),
+    webDir: env.GZ_WEB_DIR || undefined,
     embeddedWorker: (env.GZ_EMBEDDED_WORKER ?? 'true') !== 'false',
     maxFileBytes: Number(env.GZ_MAX_FILE_BYTES ?? 50 * 1024 * 1024),
     fileRetentionDays: Number(env.GZ_FILE_RETENTION_DAYS ?? 7),

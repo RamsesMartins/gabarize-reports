@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { seedCustomerData, startApp, ADMIN_PASSWORD } from './helpers';
+import { isIntegerDbType, starterTemplate } from '../src/starter';
 
 type Ctx = Awaited<ReturnType<typeof startApp>>;
 let t: Ctx;
@@ -172,6 +173,15 @@ describe('relatórios: versões e publicação', () => {
     expect(v1.template.fields.map((f: any) => f.name)).toEqual(['id', 'regiao', 'produto', 'valor', 'dt']);
     // $P{x} do SQL do dataset já nasce declarado, senão o relatório inicial não poderia ser publicado
     expect(v1.template.parameters.map((p: any) => p.name).sort()).toEqual(['ini', 'regiao']);
+    // `ini` parece data e `regiao` não: o relatório inicial já pede o tipo certo ao usuário
+    expect(Object.fromEntries(v1.template.parameters.map((p: any) => [p.name, p.type]))).toEqual({ ini: 'date', regiao: 'string' });
+  });
+
+  it('starter: inteiros sem casas decimais, valores com duas', () => {
+    expect(['int', 'bigint', 'smallint', 'tinyint(1)', 'integer', 'int4', 'int8', 'serial', 'bigserial', 'int unsigned'].map(isIntegerDbType)).toEqual(Array(10).fill(true));
+    expect(['decimal', 'numeric', 'float', 'double', 'money', 'point', 'interval', undefined].map(isIntegerDbType)).toEqual(Array(8).fill(false));
+    const t = starterTemplate('x', [{ name: 'n', type: 'number', dbType: 'bigint' }, { name: 'v', type: 'number', dbType: 'decimal' }]) as any;
+    expect(t.bands.detail.elements.map((e: any) => e.format)).toEqual(['integer', 'number']);
   });
 
   it('salvar template inválido: 422 apontando o caminho do erro', async () => {
