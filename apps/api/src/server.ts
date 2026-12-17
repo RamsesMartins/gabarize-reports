@@ -3,6 +3,7 @@ import { buildApp } from './app';
 import { bootstrapAdmin } from './bootstrap';
 import { loadConfig } from './config';
 import { Db } from './db';
+import { startBoss, startMaintenance, startWorker } from './execution/queue';
 import { migrate } from './migrate';
 
 const config = loadConfig();
@@ -18,13 +19,23 @@ if (admin) {
 }
 
 const manager = new DatasourceManager({ maxConcurrent: config.defaultMaxConcurrent });
-const app = await buildApp(config, db, manager);
+const boss = await startBoss(config);
+let stopMaintenance = () => {};
+if (config.embeddedWorker) {
+  await startWorker({ config, db, manager }, boss);
+  stopMaintenance = startMaintenance(db, config);
+  console.log(`Worker embutido ativo (concorrência ${config.workerConcurrency})`);
+}
+
+const app = await buildApp(config, db, manager, boss);
 await app.listen({ port: config.port, host: config.host });
 console.log(`Gabarize Reports API em http://${config.host}:${config.port}`);
 
 for (const sig of ['SIGINT', 'SIGTERM'] as const) {
   process.on(sig, async () => {
+    stopMaintenance();
     await app.close();
+    await boss.stop({ graceful: true, timeout: 30_000 });
     await db.close();
     process.exit(0);
   });

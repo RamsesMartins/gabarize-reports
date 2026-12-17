@@ -206,7 +206,7 @@ describe('relatórios: versões e publicação', () => {
 });
 
 describe('execução por usuários comuns', () => {
-  const run = (token: string, body: object, id = () => ids.report) => t.call('POST', `/reports/${id()}/execute`, { token, body });
+  const run = (token: string, body: object, id = () => ids.report) => t.call('POST', `/reports/${id()}/execute`, { token, body: { wait: 30, ...body } });
   const params = { regiao: 'Sul', ini: '2026-01-01' };
 
   it('sem liberação: o relatório não aparece nem executa (404, sem revelar que existe)', async () => {

@@ -1,20 +1,20 @@
-import { renderHtml, renderPdf, renderXlsx, generate, resolveParameters, validateTemplate } from '@gabarize/engine';
-import type { FastifyInstance } from 'fastify';
+import { resolveParameters, validateTemplate } from '@gabarize/engine';
+import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import type { AuthUser, Deps } from '../app';
+import { enqueue } from '../execution/queue';
+import { STATUS_FOR_CODE } from '../execution/runner';
 import { forbidden, HttpError, idParams, notFound, parse, uuid } from '../http';
-import { toConnectionConfig } from './connections';
 
-const MIME = {
-  pdf: 'application/pdf',
-  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-  html: 'text/html; charset=utf-8',
-} as const;
+const FINAL = new Set(['success', 'error', 'canceled']);
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-const slug = (s: string) =>
-  s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 60) || 'relatorio';
+const LIST_COLUMNS = `e.id, e.report_id AS "reportId", e.report_name AS "reportName", e.version, e.format, e.status,
+  e.row_count AS "rowCount", e.bytes, e.error, e.error_code AS "errorCode", e.params, u.name AS "userName",
+  e.enqueued_at AS "enqueuedAt", e.started_at AS "startedAt", e.finished_at AS "finishedAt",
+  EXISTS (SELECT 1 FROM execution_files f WHERE f.execution_id = e.id) AS "fileAvailable"`;
 
-export function executionRoutes(app: FastifyInstance, { db, config, manager, guard, audit }: Deps) {
+export function executionRoutes(app: FastifyInstance, { db, config, boss, guard, audit }: Deps) {
   const privileged = (u: AuthUser) => u.role === 'admin' || u.role === 'designer';
 
   /** Quem pode executar: designer/admin sempre; usuário comum só o publicado e liberado. */
@@ -23,6 +23,27 @@ export function executionRoutes(app: FastifyInstance, { db, config, manager, gua
     if (report.published_version == null) return false;
     if (report.visibility === 'all_users') return true;
     return !!(await db.one('SELECT 1 FROM report_grants WHERE report_id = $1 AND user_id = $2', [report.id, u.id]));
+  };
+
+  /** Execução visível para o dono e para admin/designer; 404 para os demais. */
+  const loadVisible = async (id: string, u: AuthUser) => {
+    const row = await db.one(`SELECT ${LIST_COLUMNS}, e.user_id AS "ownerId" FROM executions e LEFT JOIN users u ON u.id = e.user_id WHERE e.id = $1`, [id]);
+    if (!row || (!privileged(u) && row.ownerId !== u.id)) throw notFound('Execução');
+    return row;
+  };
+
+  const sendFile = async (reply: FastifyReply, id: string) => {
+    const f = await db.one(
+      `SELECT f.mime, f.filename, f.content, e.row_count FROM execution_files f JOIN executions e ON e.id = f.execution_id WHERE f.execution_id = $1`,
+      [id],
+    );
+    if (!f) throw new HttpError(410, 'FILE_EXPIRED', 'O arquivo desta execução não está mais disponível; execute novamente');
+    return reply
+      .header('Content-Type', f.mime)
+      .header('Content-Disposition', `${f.mime.startsWith('text/html') || f.mime === 'application/pdf' ? 'inline' : 'attachment'}; filename="${f.filename}"`)
+      .header('X-Execution-Id', id)
+      .header('X-Row-Count', String(f.row_count ?? 0))
+      .send(f.content);
   };
 
   app.get('/catalog', { preHandler: guard() }, async (req) =>
@@ -36,6 +57,10 @@ export function executionRoutes(app: FastifyInstance, { db, config, manager, gua
     ),
   );
 
+  /**
+   * Enfileira a execução e responde 202 com o id. Com `wait` (segundos), espera o término e já
+   * devolve o arquivo se ficar pronto a tempo; senão responde 202 e o cliente consulta depois.
+   */
   app.post('/reports/:id/execute', { preHandler: guard() }, async (req, reply) => {
     const { id } = parse(idParams, req.params);
     const b = parse(
@@ -43,13 +68,13 @@ export function executionRoutes(app: FastifyInstance, { db, config, manager, gua
         params: z.record(z.unknown()).default({}),
         format: z.enum(['pdf', 'xlsx', 'html']).default('pdf'),
         version: z.number().int().min(1).optional(),
+        wait: z.number().min(0).max(60).default(0),
       }),
       req.body,
     );
 
     const report = await db.one(
-      `SELECT r.*, d.sql, d.connection_id, c.dialect, c.host, c.port, c.database, c.username, c.password_enc,
-              c.ssl, c.trust_cert, c.pool_max, c.max_concurrent
+      `SELECT r.*, d.connection_id, c.max_concurrent
        FROM reports r JOIN datasets d ON d.id = r.dataset_id JOIN connections c ON c.id = d.connection_id WHERE r.id = $1`,
       [id],
     );
@@ -63,62 +88,88 @@ export function executionRoutes(app: FastifyInstance, { db, config, manager, gua
 
     const { template, issues } = validateTemplate(v.template);
     if (!template) throw new HttpError(422, 'INVALID_TEMPLATE', 'Template inválido', issues);
-    const params = resolveParameters(template, b.params); // 400 se faltar/for inválido, antes de tocar no banco do cliente
-    const paramTypes = Object.fromEntries(template.parameters.map((p) => [p.name, p.type]));
+    const params = resolveParameters(template, b.params); // 400 imediato, sem ocupar a fila
+
+    const active = await db.one<{ n: number }>(
+      `SELECT count(*)::int AS n FROM executions WHERE user_id = $1 AND status IN ('queued', 'running')`, [req.auth.id],
+    );
+    if (active!.n >= config.maxActivePerUser) {
+      throw new HttpError(429, 'TOO_MANY_EXECUTIONS', `Você já tem ${active!.n} execuções em andamento; aguarde alguma terminar`);
+    }
 
     const exec = await db.one(
       `INSERT INTO executions (report_id, report_name, version, user_id, params, format, status)
-       VALUES ($1,$2,$3,$4,$5,$6,'running') RETURNING id`,
+       VALUES ($1,$2,$3,$4,$5,$6,'queued') RETURNING id`,
       [id, report.name, versionNo, req.auth.id, JSON.stringify(params), b.format],
     );
-    const t0 = Date.now();
     try {
-      const rows = manager.query(
-        report.connection_id,
-        toConnectionConfig(report, config),
-        { sql: report.sql, params, paramTypes },
-        { timeoutMs: config.queryTimeoutMs, maxRows: config.maxRows },
-      );
-      const generated = await generate(template, rows, { params, maxRows: config.maxRows });
-      const body =
-        b.format === 'pdf' ? await renderPdf(generated.document)
-        : b.format === 'xlsx' ? await renderXlsx(generated, report.name)
-        : Buffer.from(renderHtml(generated.document), 'utf8');
-
-      await db.query(
-        `UPDATE executions SET status = 'success', row_count = $2, bytes = $3, finished_at = now() WHERE id = $1`,
-        [exec.id, generated.rowCount, body.length],
-      );
-      await audit(req, 'execute', 'report', id, { version: versionNo, format: b.format, rows: generated.rowCount, ms: Date.now() - t0 });
-      const filename = `${slug(report.name)}.${b.format}`;
-      return reply
-        .header('Content-Type', MIME[b.format])
-        .header('Content-Disposition', `${b.format === 'xlsx' ? 'attachment' : 'inline'}; filename="${filename}"`)
-        .header('X-Execution-Id', exec.id)
-        .header('X-Row-Count', String(generated.rowCount))
-        .send(body);
+      await enqueue(boss, { executionId: exec.id, connectionId: report.connection_id, maxConcurrent: report.max_concurrent });
     } catch (e) {
-      await db.query(`UPDATE executions SET status = 'error', error = $2, finished_at = now() WHERE id = $1`, [exec.id, String((e as Error).message).slice(0, 500)]);
-      throw e;
+      await db.query(`UPDATE executions SET status = 'error', error_code = 'INTERNAL', error = 'Fila indisponível', finished_at = now() WHERE id = $1`, [exec.id]);
+      throw new HttpError(503, 'QUEUE_UNAVAILABLE', 'Fila de execução indisponível; tente novamente');
     }
+    await audit(req, 'execute', 'report', id, { executionId: exec.id, version: versionNo, format: b.format });
+
+    if (b.wait > 0) {
+      const deadline = Date.now() + b.wait * 1000;
+      while (Date.now() < deadline) {
+        const cur = await db.one('SELECT status, error_code, error FROM executions WHERE id = $1', [exec.id]);
+        if (cur && FINAL.has(cur.status)) {
+          if (cur.status === 'success') return sendFile(reply, exec.id);
+          if (cur.status === 'canceled') throw new HttpError(409, 'CANCELED', 'Execução cancelada');
+          throw new HttpError(STATUS_FOR_CODE[cur.error_code] ?? 500, cur.error_code ?? 'INTERNAL', cur.error ?? 'Falha na execução');
+        }
+        await sleep(150);
+      }
+    }
+    return reply.status(202).send({ id: exec.id, status: 'queued' });
   });
 
   app.get('/executions', { preHandler: guard() }, async (req) => {
     const q = parse(
       z.object({
         reportId: uuid.optional(),
+        status: z.enum(['queued', 'running', 'success', 'error', 'canceled']).optional(),
         limit: z.coerce.number().int().min(1).max(200).default(50),
         offset: z.coerce.number().int().min(0).default(0),
       }),
       req.query,
     );
     return db.query(
-      `SELECT e.id, e.report_id AS "reportId", e.report_name AS "reportName", e.version, e.format, e.status, e.row_count AS "rowCount",
-              e.bytes, e.error, e.started_at AS "startedAt", e.finished_at AS "finishedAt", e.params, u.name AS "userName"
-       FROM executions e LEFT JOIN users u ON u.id = e.user_id
-       WHERE ($1 OR e.user_id = $2) AND ($3::uuid IS NULL OR e.report_id = $3)
-       ORDER BY e.started_at DESC LIMIT $4 OFFSET $5`,
-      [privileged(req.auth), req.auth.id, q.reportId ?? null, q.limit, q.offset],
+      `SELECT ${LIST_COLUMNS} FROM executions e LEFT JOIN users u ON u.id = e.user_id
+       WHERE ($1 OR e.user_id = $2) AND ($3::uuid IS NULL OR e.report_id = $3) AND ($4::text IS NULL OR e.status = $4)
+       ORDER BY e.enqueued_at DESC LIMIT $5 OFFSET $6`,
+      [privileged(req.auth), req.auth.id, q.reportId ?? null, q.status ?? null, q.limit, q.offset],
     );
+  });
+
+  app.get('/executions/:id', { preHandler: guard() }, async (req) => {
+    const { ownerId: _o, ...row } = await loadVisible(parse(idParams, req.params).id, req.auth);
+    return row;
+  });
+
+  app.get('/executions/:id/file', { preHandler: guard() }, async (req, reply) => {
+    const row = await loadVisible(parse(idParams, req.params).id, req.auth);
+    if (row.status !== 'success') {
+      throw new HttpError(409, 'NOT_READY', FINAL.has(row.status) ? 'Esta execução não gerou arquivo' : 'A execução ainda não terminou');
+    }
+    return sendFile(reply, row.id);
+  });
+
+  /** Fila: cancela na hora. Rodando: interrompe na próxima linha lida (até alguns segundos). */
+  app.post('/executions/:id/cancel', { preHandler: guard() }, async (req) => {
+    const { id } = parse(idParams, req.params);
+    await loadVisible(id, req.auth);
+    const r = await db.one(
+      `UPDATE executions SET cancel_requested = true,
+              status = CASE WHEN status = 'queued' THEN 'canceled' ELSE status END,
+              error = CASE WHEN status = 'queued' THEN 'Cancelada pelo usuário' ELSE error END,
+              finished_at = CASE WHEN status = 'queued' THEN now() ELSE finished_at END
+       WHERE id = $1 AND status IN ('queued', 'running') RETURNING status`,
+      [id],
+    );
+    if (!r) throw new HttpError(409, 'ALREADY_FINISHED', 'A execução já terminou');
+    await audit(req, 'cancel', 'execution', id);
+    return { id, status: r.status };
   });
 }

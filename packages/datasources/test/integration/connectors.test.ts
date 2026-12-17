@@ -116,3 +116,49 @@ describe.each(ENABLED)('integração: %s', (name) => {
     await mgr.closeAll();
   }, 60_000);
 });
+
+describe.each(ENABLED)('cancelamento (AbortSignal): %s', (name) => {
+  const cfg = { ...DIALECTS[name]!, poolMax: 1 }; // 1 conexão: se o cancelamento falhar, a próxima consulta fica presa atrás da pesada
+  const d = cfg.dialect;
+  let conn: Connector;
+  beforeAll(async () => { await seed(DIALECTS[name]!); conn = createConnector(cfg); }, 180_000);
+  afterAll(async () => { await conn?.close(); }, 30_000);
+
+  it('abort interrompe a consulta no banco e libera a conexão', async () => {
+    const heavy = prepareQuery('SELECT COUNT(*) AS c FROM gz_sales a, gz_sales b, gz_sales c WHERE a.valor + b.valor * c.valor > a.id', d);
+    const ac = new AbortController();
+    const t0 = Date.now();
+    setTimeout(() => ac.abort(), 600);
+    await expect(collect(conn.stream(heavy, { signal: ac.signal, timeoutMs: 120_000 }))).rejects.toMatchObject({ code: 'CANCELED' });
+    expect(Date.now() - t0).toBeLessThan(8_000);
+    // com poolMax=1, só passa rápido se a consulta pesada realmente morreu no servidor
+    const t1 = Date.now();
+    const rows = await collect(conn.stream(prepareQuery('SELECT COUNT(*) AS c FROM gz_sales', d), { timeoutMs: 20_000 }));
+    expect(Number(rows[0]!.c)).toBe(N);
+    expect(Date.now() - t1).toBeLessThan(8_000);
+  }, 60_000);
+
+  it('abort durante a abertura da conexão (pool frio) também cancela — não pode "perder" o evento', async () => {
+    const cold = createConnector(cfg);
+    try {
+      const heavy = prepareQuery('SELECT COUNT(*) AS c FROM gz_sales a, gz_sales b, gz_sales c WHERE a.valor + b.valor * c.valor > a.id', d);
+      for (const abortAfterMs of [0, 5, 40, 150]) {
+        const ac = new AbortController();
+        setTimeout(() => ac.abort(), abortAfterMs);
+        const t0 = Date.now();
+        await expect(collect(cold.stream(heavy, { signal: ac.signal, timeoutMs: 120_000 }))).rejects.toMatchObject({ code: 'CANCELED' });
+        expect(Date.now() - t0, `abort após ${abortAfterMs} ms`).toBeLessThan(8_000);
+      }
+      const rows = await collect(cold.stream(prepareQuery('SELECT COUNT(*) AS c FROM gz_sales', d), { timeoutMs: 20_000 }));
+      expect(Number(rows[0]!.c)).toBe(N);
+    } finally {
+      await cold.close();
+    }
+  }, 90_000);
+
+  it('sinal já abortado nem chega ao banco', async () => {
+    const ac = new AbortController();
+    ac.abort();
+    await expect(collect(conn.stream(prepareQuery('SELECT 1 AS x FROM gz_sales', d), { signal: ac.signal }))).rejects.toMatchObject({ code: 'CANCELED' });
+  });
+});

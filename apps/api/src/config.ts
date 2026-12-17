@@ -13,6 +13,20 @@ export interface Config {
   queryTimeoutMs: number;
   /** Execuções simultâneas por conexão, quando a conexão não define. */
   defaultMaxConcurrent: number;
+  /** Jobs de relatório processados em paralelo por processo worker. */
+  workerConcurrency: number;
+  /** Roda um worker dentro do processo da API (instalações pequenas). */
+  embeddedWorker: boolean;
+  /** Tamanho máximo do arquivo gerado. */
+  maxFileBytes: number;
+  /** Por quantos dias o arquivo gerado fica disponível para download. */
+  fileRetentionDays: number;
+  /** Execuções simultâneas (na fila + rodando) por usuário. */
+  maxActivePerUser: number;
+  /** Intervalo do heartbeat (e da leitura de cancelamento) de uma execução em andamento. */
+  heartbeatMs: number;
+  /** Quanto uma execução pode esperar na fila antes de falhar. */
+  queueMaxWaitMs: number;
   bootstrapAdmin?: { email: string; password: string };
 }
 
@@ -40,6 +54,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     maxRows: Number(env.GZ_MAX_ROWS ?? 100_000),
     queryTimeoutMs: Number(env.GZ_QUERY_TIMEOUT_MS ?? 60_000),
     defaultMaxConcurrent: Number(env.GZ_MAX_CONCURRENT ?? 10),
+    workerConcurrency: Number(env.GZ_WORKER_CONCURRENCY ?? 4),
+    embeddedWorker: (env.GZ_EMBEDDED_WORKER ?? 'true') !== 'false',
+    maxFileBytes: Number(env.GZ_MAX_FILE_BYTES ?? 50 * 1024 * 1024),
+    fileRetentionDays: Number(env.GZ_FILE_RETENTION_DAYS ?? 7),
+    maxActivePerUser: Number(env.GZ_MAX_ACTIVE_PER_USER ?? 5),
+    heartbeatMs: Number(env.GZ_HEARTBEAT_MS ?? 5000),
+    queueMaxWaitMs: Number(env.GZ_QUEUE_MAX_WAIT_MS ?? 600_000),
     bootstrapAdmin:
       env.GZ_ADMIN_EMAIL && env.GZ_ADMIN_PASSWORD
         ? { email: env.GZ_ADMIN_EMAIL, password: env.GZ_ADMIN_PASSWORD }

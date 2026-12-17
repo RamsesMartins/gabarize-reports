@@ -2,11 +2,13 @@ import fastifyJwt from '@fastify/jwt';
 import rateLimit from '@fastify/rate-limit';
 import { DatasourceError, DatasourceManager } from '@gabarize/datasources';
 import { ParameterError } from '@gabarize/engine';
+import type { PgBoss } from 'pg-boss';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { ZodError } from 'zod';
 import type { Config } from './config';
 import type { Db } from './db';
 import { forbidden, HttpError, mapPgError } from './http';
+import { STATUS_FOR_CODE } from './execution/runner';
 import { authRoutes } from './routes/auth';
 import { connectionRoutes } from './routes/connections';
 import { datasetRoutes } from './routes/datasets';
@@ -32,17 +34,16 @@ export interface Deps {
   config: Config;
   db: Db;
   manager: DatasourceManager;
+  boss: PgBoss;
   /** Registra operações sensíveis para auditoria. */
   audit: (req: FastifyRequest | undefined, action: string, entity: string, entityId?: string, detail?: unknown) => Promise<void>;
   /** `[autenticação, papel]` como preHandler. Sem papéis = qualquer usuário autenticado. */
   guard: (...roles: Role[]) => ((req: FastifyRequest, reply: FastifyReply) => Promise<void>)[];
 }
 
-const DATASOURCE_STATUS: Record<string, number> = {
-  FORBIDDEN_SQL: 422, MISSING_PARAM: 400, TIMEOUT: 504, ROW_LIMIT: 422, CONNECTION: 502, QUEUE_TIMEOUT: 503, QUERY: 422,
-};
+const DATASOURCE_STATUS = STATUS_FOR_CODE;
 
-export async function buildApp(config: Config, db: Db, manager: DatasourceManager): Promise<FastifyInstance> {
+export async function buildApp(config: Config, db: Db, manager: DatasourceManager, boss: PgBoss): Promise<FastifyInstance> {
   const app = Fastify({ logger: false, bodyLimit: 5 * 1024 * 1024 });
   await app.register(fastifyJwt, { secret: config.jwtSecret, sign: { expiresIn: config.jwtExpiresIn } });
   await app.register(rateLimit, { global: false });
@@ -92,7 +93,7 @@ export async function buildApp(config: Config, db: Db, manager: DatasourceManage
   });
   app.setNotFoundHandler((_req, reply) => reply.status(404).send({ error: { code: 'NOT_FOUND', message: 'Rota não encontrada' } }));
 
-  const deps: Deps = { config, db, manager, audit, guard };
+  const deps: Deps = { config, db, manager, boss, audit, guard };
   app.get('/api/health', async () => ({ status: 'ok' }));
   await app.register(async (api) => {
     authRoutes(api, deps);

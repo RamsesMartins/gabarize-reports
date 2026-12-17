@@ -1,7 +1,7 @@
 import mysql from 'mysql2';
 import { mapDbType } from '../type-map';
 import type { ColumnInfo, ConnectionConfig, ExecuteOptions, PreparedQuery, Row, SchemaTable } from '../types';
-import { BaseConnector, groupColumns, wrapForDescribe, type ResolvedOptions } from './base';
+import { BaseConnector, groupColumns, throwIfAborted, wrapForDescribe, type ResolvedOptions } from './base';
 
 type Conn = mysql.PoolConnection;
 
@@ -23,10 +23,15 @@ export class MySqlConnector extends BaseConnector {
   readonly dialect = 'mysql' as const;
   private pool: mysql.Pool;
   private database: string;
+  private connConfig: mysql.ConnectionOptions;
 
   constructor(cfg: ConnectionConfig) {
     super();
     this.database = cfg.database;
+    this.connConfig = {
+      host: cfg.host, port: cfg.port ?? 3306, database: cfg.database, user: cfg.user, password: cfg.password,
+      ssl: cfg.ssl ? { rejectUnauthorized: !cfg.trustServerCertificate } : undefined, connectTimeout: 10_000,
+    };
     this.pool = mysql.createPool({
       host: cfg.host,
       port: cfg.port ?? 3306,
@@ -47,9 +52,14 @@ export class MySqlConnector extends BaseConnector {
   protected async *open(q: PreparedQuery, opts: ResolvedOptions): AsyncGenerator<Row> {
     const conn = await getConn(this.pool);
     let clean = false;
+    const threadId = conn.threadId;
+    const onAbort = () => void this.killQuery(threadId);
+    opts.signal?.addEventListener('abort', onAbort, { once: true });
     try {
+      throwIfAborted(opts.signal);
       await run(conn, `SET SESSION MAX_EXECUTION_TIME = ${Math.trunc(opts.timeoutMs)}`).catch(() => {}); // MariaDB não suporta
       await run(conn, 'START TRANSACTION READ ONLY');
+      throwIfAborted(opts.signal);
       const stream = conn.query(q.sql, q.positional).stream({ highWaterMark: 500 });
       try {
         for await (const row of stream) yield row as Row;
@@ -59,9 +69,19 @@ export class MySqlConnector extends BaseConnector {
       }
       await run(conn, 'ROLLBACK');
     } finally {
+      opts.signal?.removeEventListener('abort', onAbort);
       if (clean) conn.release();
       else conn.destroy(); // consulta interrompida: descarta a conexão
     }
+  }
+
+  /** Conexão avulsa: `KILL QUERY` interrompe a consulta sem derrubar a sessão. `threadId` vem do driver (número). */
+  private killQuery(threadId: number) {
+    return new Promise<void>((resolve) => {
+      const c = mysql.createConnection(this.connConfig);
+      c.on('error', () => resolve());
+      c.query(`KILL QUERY ${Number(threadId)}`, () => c.end(() => resolve()));
+    });
   }
 
   protected async ping() {

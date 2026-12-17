@@ -25,7 +25,7 @@
 packages/engine        # schema, expressões, fill, paginação, renderers (HTML/PDF/XLSX)
 packages/datasources   # dialetos, tradução de binds, pools, introspecção, streaming   (M2)
 apps/api               # Fastify, auth, CRUD, execução, metadados                      (M3/M4)
-apps/worker            # consumidor da fila que roda o engine                          (M4)
+apps/api (worker.ts)   # processo worker: mesmo pacote da API, outro entrypoint          (M4)
 apps/web               # React: designer, catálogo, viewer                             (M5/M6)
 deploy/                # docker-compose, Dockerfiles                                   (M0/M7)
 ```
@@ -38,7 +38,7 @@ deploy/                # docker-compose, Dockerfiles                            
 | **M1 Engine** ✅ concluído | Schema, expressões, grupos, variáveis, stretch, paginação, HTML/PDF/XLSX, testes | Template de exemplo gera PDF/XLSX/HTML com várias páginas, subtotais e `PAGE_COUNT` corretos |
 | **M2 Datasources** ✅ concluído | Conectores pg/mysql/mssql/oracle, tradução `$P{}`, read-only, timeout, limite de linhas, pool por conexão, introspecção, `AsyncIterable` de linhas | Mesma query parametrizada roda nos 4 bancos (testcontainers) |
 | **M3 API e metadados** ✅ concluído | Migrações, usuários/perfis, CRUD de conexões/datasets/relatórios, credenciais criptografadas (AES-GCM), versionamento de template | CRUD coberto por testes; senha de conexão nunca volta pela API |
-| **M4 Execução** | `pg-boss`, workers, limite de concorrência por conexão, histórico, download, auditoria | 200 execuções simultâneas sem estourar o pool do banco do cliente |
+| **M4 Execução** ✅ concluído | `pg-boss`, workers, limite de concorrência por conexão, histórico, download, auditoria | 200 execuções simultâneas sem estourar o pool do banco do cliente |
 | **M5 Designer** | Canvas com bandas, réguas/grid/snap, paleta, propriedades, árvore de campos/parâmetros, editor de expressões, desfazer/refazer, preview com dados reais | TI monta o relatório de exemplo do zero sem editar JSON |
 | **M6 Catálogo e viewer** | Lista com busca, formulário de parâmetros gerado do template, preview paginado, export | Usuário sem permissão não vê/roda o relatório |
 | **M7 Hardening** | Teste de carga, revisão de segurança, backup/restore, docs de instalação | Checklist de segurança fechado; instalação em máquina limpa em < 15 min |
@@ -98,6 +98,27 @@ O SQL Server é amd64: em Apple Silicon roda emulado (mais lento).
 - Senhas de conexão: AES-256-GCM com `GZ_SECRET_KEY`; nunca voltam pela API. **Perder a chave = recadastrar as senhas.** Atualizar uma conexão sem enviar `password` mantém a atual.
 - Parâmetros são validados e convertidos **antes** de consultar o banco do cliente.
 - Cada execução grava histórico (`executions`); operações sensíveis gravam `audit_log` (sem senhas).
-- A execução do M3 é **síncrona** (a requisição espera o arquivo). A fila assíncrona, com histórico/download posterior, é o M4.
+- No M3 a execução era síncrona; no M4 passou a ser assíncrona (seção 9). `wait` na requisição mantém o comportamento síncrono.
 
 **Rodar**: copie `apps/api/.env.example`, preencha as chaves e `npm run start -w @gabarize/api`. Testes: `docker compose -f deploy/docker-compose.dev.yml up -d --wait` e `npm test`.
+
+## 9. Notas do M4 (execução assíncrona)
+
+**Fluxo**: `POST /reports/:id/execute` valida parâmetros (400 imediato) → grava `executions(status=queued)` → `pg-boss` → **202 `{id}`**. O worker faz `queued → running → success|error|canceled` e guarda o arquivo em `execution_files`. O cliente consulta `GET /executions/:id` e baixa em `GET /executions/:id/file`. Com `"wait": N` (segundos) a API espera e já devolve o arquivo se terminar a tempo (senão 202).
+
+**Processos**: `npm run start -w @gabarize/api` (API; `GZ_EMBEDDED_WORKER=true` por padrão roda um worker junto — bom para instalações pequenas) e `npm run worker -w @gabarize/api` (worker dedicado; rode quantas réplicas precisar, com `GZ_EMBEDDED_WORKER=false` na API). Só o Postgres liga os processos.
+
+**Proteção do banco do cliente (o critério do M4)**
+- O limite `maxConcurrent` de cada conexão vale para **todos os workers somados**: é o `groupConcurrency` do `pg-boss` (grupo = conexão, `tier` = limite), aplicado na hora de buscar jobs — uma conexão lenta ou saturada **não trava** a fila das outras (testado: com 6 execuções de 2 s na conexão A, a conexão B respondeu em < 5 s).
+- Medido no `pg_stat_activity` do banco do cliente: **200 execuções simultâneas → pico de 5 consultas ativas (limite 5)** e 5 execuções `running`, todas concluídas (~20 s).
+- Limite de execuções ativas por usuário (`GZ_MAX_ACTIVE_PER_USER`, 429).
+
+**Cancelamento**: `POST /executions/:id/cancel`. Na fila é imediato. Em andamento, o runner aborta um `AbortSignal` que **cancela a consulta no servidor do cliente** (`pg_cancel_backend`, `KILL QUERY`, `request.cancel()`, `connection.break()`), em ~0,6 s nos 4 bancos — mesmo para consultas que ainda não devolveram nenhuma linha. O sinal é conferido após registrar o ouvinte e antes de executar, para não "perder" um abort que chega durante a abertura da conexão.
+
+**Robustez**: execução é idempotente (só quem muda `queued→running` roda; entrega duplicada é ignorada) · heartbeat a cada `GZ_HEARTBEAT_MS` · manutenção (a cada 30 s) marca como `INTERRUPTED` execuções sem heartbeat há 90 s (worker que caiu) e apaga arquivos com mais de `GZ_FILE_RETENTION_DAYS` (download depois disso responde 410) · `retryLimit: 0` (falha de relatório é determinística) · parada graciosa (SIGTERM) espera as execuções em andamento.
+
+**Limitações conhecidas**
+- Arquivos ficam em `bytea` no Postgres (limite `GZ_MAX_FILE_BYTES`, 50 MB). Para arquivos muito grandes/muitos, mover para armazenamento de objetos.
+- O PDF/XLSX é gerado no processo do worker (CPU no event loop): escale com mais réplicas.
+- A execução relê dataset/template ao rodar; editar o SQL do dataset entre o pedido e a execução afeta a execução enfileirada.
+- Fila de espera é por grupo (conexão); não há prioridade entre usuários além do limite de ativas por usuário.

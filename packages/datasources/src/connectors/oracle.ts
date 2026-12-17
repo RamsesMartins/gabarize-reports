@@ -1,7 +1,7 @@
 import oracledb from 'oracledb';
 import { mapDbType } from '../type-map';
 import type { ColumnInfo, ConnectionConfig, ExecuteOptions, PreparedQuery, Row, SchemaTable } from '../types';
-import { BaseConnector, groupColumns, wrapForDescribe, type ResolvedOptions } from './base';
+import { BaseConnector, groupColumns, throwIfAborted, wrapForDescribe, type ResolvedOptions } from './base';
 
 /** Identificadores sem aspas vêm em MAIÚSCULAS do Oracle; normaliza para minúsculas (F.nome). */
 const norm = (name: string) => (name === name.toUpperCase() ? name.toLowerCase() : name);
@@ -71,9 +71,13 @@ export class OracleConnector extends BaseConnector {
   private async *openOnce(q: PreparedQuery, opts: ResolvedOptions): AsyncGenerator<Row> {
     const conn = await (await this.pool()).getConnection();
     let stream: ReturnType<oracledb.Connection['queryStream']> | undefined;
+    const onAbort = () => void conn.break().catch(() => {}); // interrompe a chamada em andamento (ORA-01013)
+    opts.signal?.addEventListener('abort', onAbort, { once: true });
     try {
+      throwIfAborted(opts.signal);
       conn.callTimeout = opts.timeoutMs;
       await conn.execute('SET TRANSACTION READ ONLY');
+      throwIfAborted(opts.signal);
       stream = conn.queryStream(q.sql, this.binds(q), {
         outFormat: oracledb.OUT_FORMAT_OBJECT,
         fetchArraySize: 500,
@@ -84,6 +88,7 @@ export class OracleConnector extends BaseConnector {
         yield out;
       }
     } finally {
+      opts.signal?.removeEventListener('abort', onAbort);
       stream?.destroy();
       await conn.rollback().catch(() => {});
       await conn.close().catch(() => {});

@@ -5,6 +5,7 @@ export type DatasourceErrorCode =
   | 'ROW_LIMIT'
   | 'CONNECTION'
   | 'QUEUE_TIMEOUT'
+  | 'CANCELED'
   | 'QUERY';
 
 export class DatasourceError extends Error {

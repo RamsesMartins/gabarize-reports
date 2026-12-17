@@ -33,6 +33,8 @@ export interface ExecuteOptions {
   timeoutMs?: number;
   /** Máximo de linhas; ao exceder lança DatasourceError('ROW_LIMIT'). Padrão 100.000. */
   maxRows?: number;
+  /** Ao abortar, a consulta é cancelada NO BANCO (pg_cancel_backend, KILL QUERY, cancel, break). */
+  signal?: AbortSignal;
 }
 
 export interface ColumnInfo {

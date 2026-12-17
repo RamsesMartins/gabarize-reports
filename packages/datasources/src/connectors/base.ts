@@ -13,9 +13,18 @@ import {
   type TestResult,
 } from '../types';
 
+/**
+ * Cancelamento pedido antes de a consulta chegar ao banco (ou durante a obtenção da conexão) não dispara
+ * o ouvinte de `abort`: por isso cada conector confere o sinal depois de registrá-lo e logo antes de executar.
+ */
+export function throwIfAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) throw new DatasourceError('CANCELED', 'Consulta cancelada');
+}
+
 export interface ResolvedOptions {
   timeoutMs: number;
   maxRows: number;
+  signal?: AbortSignal;
 }
 
 /** Comportamento comum: limites, normalização de erros e agrupamento da introspecção. */
@@ -30,18 +39,21 @@ export abstract class BaseConnector implements Connector {
   abstract close(): Promise<void>;
 
   protected resolve(o: ExecuteOptions = {}): ResolvedOptions {
-    return { timeoutMs: o.timeoutMs ?? DEFAULT_TIMEOUT_MS, maxRows: o.maxRows ?? DEFAULT_MAX_ROWS };
+    return { timeoutMs: o.timeoutMs ?? DEFAULT_TIMEOUT_MS, maxRows: o.maxRows ?? DEFAULT_MAX_ROWS, signal: o.signal };
   }
 
   stream(query: PreparedQuery, options?: ExecuteOptions): AsyncIterable<Row> {
     const opts = this.resolve(options);
-    return limitRows(this.guarded(this.open(query, opts)), opts.maxRows);
+    return limitRows(this.guarded(this.open(query, opts), opts.signal), opts.maxRows);
   }
 
-  private async *guarded(source: AsyncIterable<Row>): AsyncGenerator<Row> {
+  private async *guarded(source: AsyncIterable<Row>, signal?: AbortSignal): AsyncGenerator<Row> {
+    if (signal?.aborted) throw new DatasourceError('CANCELED', 'Consulta cancelada');
     try {
       yield* source;
     } catch (e) {
+      // o erro do driver após um cancelamento (57014, 1317, ECANCEL, ORA-01013) é consequência do abort
+      if (signal?.aborted) throw new DatasourceError('CANCELED', 'Consulta cancelada', e);
       throw this.normalize(e);
     }
   }

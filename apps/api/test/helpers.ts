@@ -5,6 +5,7 @@ import { buildApp } from '../src/app';
 import { bootstrapAdmin } from '../src/bootstrap';
 import type { Config } from '../src/config';
 import { Db } from '../src/db';
+import { bossSchema, startBoss, startWorker } from '../src/execution/queue';
 import { migrate } from '../src/migrate';
 
 export const DATABASE_URL = process.env.DATABASE_URL ?? 'postgres://gz:gz_pass@127.0.0.1:55433/gz';
@@ -21,6 +22,13 @@ export const testConfig = (schema: string, over: Partial<Config> = {}): Config =
   maxRows: 100_000,
   queryTimeoutMs: 20_000,
   defaultMaxConcurrent: 5,
+  workerConcurrency: 4,
+  embeddedWorker: true,
+  maxFileBytes: 50 * 1024 * 1024,
+  fileRetentionDays: 7,
+  maxActivePerUser: 50,
+  queueMaxWaitMs: 600_000,
+  heartbeatMs: 250,
   bootstrapAdmin: { email: 'admin@example.com', password: ADMIN_PASSWORD },
   ...over,
 });
@@ -33,7 +41,9 @@ export async function startApp(over: Partial<Config> = {}) {
   await migrate(db, schema);
   await bootstrapAdmin(db, config);
   const manager = new DatasourceManager();
-  const app = await buildApp(config, db, manager);
+  const boss = await startBoss(config);
+  await startWorker({ config, db, manager }, boss);
+  const app = await buildApp(config, db, manager, boss);
 
   const call = async (method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', url: string, opts: { token?: string; body?: unknown } = {}) => {
     const res = await app.inject({
@@ -48,10 +58,12 @@ export async function startApp(over: Partial<Config> = {}) {
 
   const cleanup = async () => {
     await app.close();
+    await boss.stop({ graceful: false, timeout: 10_000 });
     await db.pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+    await db.pool.query(`DROP SCHEMA IF EXISTS "${bossSchema(schema)}" CASCADE`);
     await db.close();
   };
-  return { app, db, config, call, login, cleanup, schema };
+  return { app, db, config, boss, manager, call, login, cleanup, schema };
 }
 
 /** Banco "do cliente" para os relatórios (mesmo servidor, schema public). */

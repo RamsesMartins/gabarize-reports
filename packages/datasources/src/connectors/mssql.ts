@@ -1,7 +1,7 @@
 import sql from 'mssql';
 import { mapDbType } from '../type-map';
 import type { ColumnInfo, ConnectionConfig, ExecuteOptions, PreparedQuery, Row, SchemaTable } from '../types';
-import { BaseConnector, groupColumns, wrapForDescribe, type ResolvedOptions } from './base';
+import { BaseConnector, groupColumns, throwIfAborted, wrapForDescribe, type ResolvedOptions } from './base';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
@@ -55,8 +55,11 @@ export class MsSqlConnector extends BaseConnector {
       for (const [name, c] of Object.entries(cols)) if (c.type === sql.Date) dateCols.add(name);
     });
     const readable = req.toReadableStream();
-    req.query(q.sql).catch(() => {}); // erros chegam pelo stream
+    const onAbort = () => req.cancel();
+    opts.signal?.addEventListener('abort', onAbort, { once: true });
     try {
+      throwIfAborted(opts.signal);
+      req.query(q.sql).catch(() => {}); // erros chegam pelo stream
       for await (const row of readable) {
         for (const c of dateCols) {
           const v = row[c];
@@ -65,6 +68,7 @@ export class MsSqlConnector extends BaseConnector {
         yield row as Row;
       }
     } finally {
+      opts.signal?.removeEventListener('abort', onAbort);
       if (!readable.destroyed) readable.destroy();
       req.cancel(); // no-op se já terminou; interrompe a consulta se saímos antes do fim
     }
