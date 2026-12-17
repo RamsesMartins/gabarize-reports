@@ -43,9 +43,9 @@ export function reportRoutes(app: FastifyInstance, { db, guard, audit }: Deps) {
 
   app.post('/reports', designers, async (req, reply) => {
     const b = parse(Meta.extend({ template: z.unknown().optional() }), req.body);
-    const ds = await db.one('SELECT name, fields FROM datasets WHERE id = $1', [b.datasetId]);
+    const ds = await db.one('SELECT d.name, d.fields, d.sql, c.dialect FROM datasets d JOIN connections c ON c.id = d.connection_id WHERE d.id = $1', [b.datasetId]);
     if (!ds) throw notFound('Dataset');
-    const template = checkTemplate(b.template ?? starterTemplate(b.name, ds.fields));
+    const template = checkTemplate(b.template ?? starterTemplate(b.name, ds.fields, extractParamNames(ds.sql, ds.dialect)));
     const id = await db.tx(async (c) => {
       const r = await c.query(
         'INSERT INTO reports (name, description, dataset_id, visibility, created_by) VALUES ($1,$2,$3,$4,$5) RETURNING id',

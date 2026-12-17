@@ -39,7 +39,7 @@ deploy/                # docker-compose, Dockerfiles                            
 | **M2 Datasources** ✅ concluído | Conectores pg/mysql/mssql/oracle, tradução `$P{}`, read-only, timeout, limite de linhas, pool por conexão, introspecção, `AsyncIterable` de linhas | Mesma query parametrizada roda nos 4 bancos (testcontainers) |
 | **M3 API e metadados** ✅ concluído | Migrações, usuários/perfis, CRUD de conexões/datasets/relatórios, credenciais criptografadas (AES-GCM), versionamento de template | CRUD coberto por testes; senha de conexão nunca volta pela API |
 | **M4 Execução** ✅ concluído | `pg-boss`, workers, limite de concorrência por conexão, histórico, download, auditoria | 200 execuções simultâneas sem estourar o pool do banco do cliente |
-| **M5 Designer** | Canvas com bandas, réguas/grid/snap, paleta, propriedades, árvore de campos/parâmetros, editor de expressões, desfazer/refazer, preview com dados reais | TI monta o relatório de exemplo do zero sem editar JSON |
+| **M5 Designer** ✅ concluído | Canvas com bandas, réguas/grid/snap, paleta, propriedades, árvore de campos/parâmetros, editor de expressões, desfazer/refazer, preview com dados reais | TI monta o relatório de exemplo do zero sem editar JSON |
 | **M6 Catálogo e viewer** | Lista com busca, formulário de parâmetros gerado do template, preview paginado, export | Usuário sem permissão não vê/roda o relatório |
 | **M7 Hardening** | Teste de carga, revisão de segurança, backup/restore, docs de instalação | Checklist de segurança fechado; instalação em máquina limpa em < 15 min |
 
@@ -122,3 +122,32 @@ O SQL Server é amd64: em Apple Silicon roda emulado (mais lento).
 - O PDF/XLSX é gerado no processo do worker (CPU no event loop): escale com mais réplicas.
 - A execução relê dataset/template ao rodar; editar o SQL do dataset entre o pedido e a execução afeta a execução enfileirada.
 - Fila de espera é por grupo (conexão); não há prioridade entre usuários além do limite de ativas por usuário.
+
+
+## 10. Notas do M5 (designer visual)
+
+**Entregue** (`apps/web`, React 18 + Vite + zustand): login, listas de relatórios/datasets/conexões (para o TI não depender de `curl`) e o designer.
+- **Canvas** com bandas na ordem real do relatório, régua, grade com encaixe, zoom, mover/redimensionar por 8 alças, altura da banda arrastável, atalhos (setas, Delete, Ctrl+Z/Y/C/V/D/S).
+- **Painel de dados**: campos do dataset (arrastar ou clicar), parâmetros, variáveis, grupos e estilos nomeados. Campo arrastado já vira `{{ F.x }}` com formato e alinhamento do tipo.
+- **Propriedades** de elemento, banda e página; **editor de expressões** CodeMirror 6 com autocompletar (`F.`, `P.`, `V.`, funções) e erro de sintaxe sublinhado, usando o mesmo parser do servidor.
+- **Problemas** em tempo real: os mesmos erros que o servidor devolveria (422) + avisos de campo/parâmetro/variável inexistente e elemento fora da página/banda; clicar leva ao elemento.
+- **Pré-visualização** com dados reais (`POST /reports/:id/preview`, só designer/admin): aceita o template **não salvo**, limite de linhas (cancela a consulta no banco ao atingir), HTML em `iframe sandbox` sem scripts. Parâmetros lembrados por relatório.
+- **Salvar = nova versão** (com comentário), lista de versões, abrir versão antiga, publicar/despublicar.
+
+**Desvios do plano**
+- CodeMirror 6 no lugar do Monaco: o Monaco carrega do CDN por padrão e a instalação é on-premise.
+- CSS próprio no lugar de Tailwind/Radix: menos dependências para uma interface com poucos componentes.
+- O browser importa só `schema`, `expression` e `validate` do engine (`exports` do pacote), então o pdfkit não entra no bundle.
+
+**Verificado**: 29 testes unitários do modelo/store (histórico com agrupamento de arrastes, redimensionar, bandas, grupos, diagnóstico, autocompletar); API 53/53 (inclui 3 do preview); fluxo no navegador: login → criar relatório → arrastar campo para banda nova → criar parâmetro → pré-visualizar 60 linhas reais em 2 páginas → salvar v2 → publicar.
+
+**Corrigido no caminho**
+- `ON DELETE RESTRICT` pode vir como SQLSTATE `23001` (visto no Postgres 19 beta); só `23503` era mapeado, então excluir conexão em uso dava 500 em vez de 409.
+- O relatório inicial não declarava os `$P{x}` do SQL do dataset, e por isso não podia ser publicado sem editar parâmetros à mão.
+- O teste de carga contava sessões ociosas de pools de testes anteriores; agora conta só as do pool testado (pico: 5 consultas ativas e 5 sessões).
+
+**Limitações conhecidas**
+- Imagem: o elemento existe no canvas e no motor, mas só como URL/expressão (sem upload).
+- Seleção múltipla, alinhar/distribuir e régua vertical ficaram fora do MVP.
+- Tipos dos parâmetros iniciais são `string`; o TI ajusta (ex.: Data) no painel.
+- Testes automatizados da interface cobrem modelo e store; o canvas foi validado manualmente no navegador (sem E2E automatizado ainda).

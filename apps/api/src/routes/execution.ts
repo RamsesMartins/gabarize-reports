@@ -1,9 +1,10 @@
-import { resolveParameters, validateTemplate } from '@gabarize/engine';
+import { generate, renderHtml, resolveParameters, validateTemplate, type Row } from '@gabarize/engine';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import type { AuthUser, Deps } from '../app';
 import { enqueue } from '../execution/queue';
 import { STATUS_FOR_CODE } from '../execution/runner';
+import { toConnectionConfig } from './connections';
 import { forbidden, HttpError, idParams, notFound, parse, uuid } from '../http';
 
 const FINAL = new Set(['success', 'error', 'canceled']);
@@ -14,7 +15,7 @@ const LIST_COLUMNS = `e.id, e.report_id AS "reportId", e.report_name AS "reportN
   e.enqueued_at AS "enqueuedAt", e.started_at AS "startedAt", e.finished_at AS "finishedAt",
   EXISTS (SELECT 1 FROM execution_files f WHERE f.execution_id = e.id) AS "fileAvailable"`;
 
-export function executionRoutes(app: FastifyInstance, { db, config, boss, guard, audit }: Deps) {
+export function executionRoutes(app: FastifyInstance, { db, config, manager, boss, guard, audit }: Deps) {
   const privileged = (u: AuthUser) => u.role === 'admin' || u.role === 'designer';
 
   /** Quem pode executar: designer/admin sempre; usuário comum só o publicado e liberado. */
@@ -123,6 +124,51 @@ export function executionRoutes(app: FastifyInstance, { db, config, boss, guard,
       }
     }
     return reply.status(202).send({ id: exec.id, status: 'queued' });
+  });
+
+  /**
+   * Preview do designer: roda o template (mesmo não salvo) com dados reais e devolve HTML paginado.
+   * Usa o mesmo motor e as mesmas métricas de fonte do PDF, então a paginação é a que sairá no arquivo.
+   * Limita as linhas para ser rápido; fora da fila de propósito (uso interativo de poucos usuários de TI).
+   */
+  app.post('/reports/:id/preview', { preHandler: guard('admin', 'designer') }, async (req) => {
+    const { id } = parse(idParams, req.params);
+    const b = parse(
+      z.object({
+        template: z.unknown(),
+        params: z.record(z.unknown()).default({}),
+        limit: z.number().int().min(1).max(5000).default(500),
+      }),
+      req.body,
+    );
+    const report = await db.one(
+      `SELECT d.sql, d.connection_id, c.dialect, c.host, c.port, c.database, c.username, c.password_enc,
+              c.ssl, c.trust_cert, c.pool_max, c.max_concurrent
+       FROM reports r JOIN datasets d ON d.id = r.dataset_id JOIN connections c ON c.id = d.connection_id WHERE r.id = $1`,
+      [id],
+    );
+    if (!report) throw notFound('Relatório');
+    const { template, issues } = validateTemplate(b.template);
+    if (!template) throw new HttpError(422, 'INVALID_TEMPLATE', 'Template inválido', issues);
+    const params = resolveParameters(template, b.params);
+    const paramTypes = Object.fromEntries(template.parameters.map((p) => [p.name, p.type]));
+
+    let truncated = false;
+    const source = manager.query(
+      report.connection_id,
+      toConnectionConfig(report, config),
+      { sql: report.sql, params, paramTypes },
+      { timeoutMs: config.queryTimeoutMs, maxRows: b.limit + 1 },
+    );
+    async function* limited(): AsyncGenerator<Row> {
+      let n = 0;
+      for await (const row of source) {
+        if (++n > b.limit) { truncated = true; return; } // sair do laço cancela a consulta no banco
+        yield row;
+      }
+    }
+    const generated = await generate(template, limited(), { params, maxRows: b.limit });
+    return { html: renderHtml(generated.document), pageCount: generated.document.pages.length, rowCount: generated.rowCount, truncated };
   });
 
   app.get('/executions', { preHandler: guard() }, async (req) => {

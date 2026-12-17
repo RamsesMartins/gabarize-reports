@@ -20,5 +20,11 @@
   "devDependencies": {
     "@types/node": "^22.0.0",
     "@types/pdfkit": "^0.13.4"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./schema": "./src/schema.ts",
+    "./expression": "./src/expression.ts",
+    "./validate": "./src/validate.ts"
   }
 }

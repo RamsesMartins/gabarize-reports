@@ -170,6 +170,8 @@ describe('relatórios: versões e publicação', () => {
     ids.report = r.json.id;
     const v1 = (await t.call('GET', `/reports/${ids.report}/versions/1`, { token: designer })).json;
     expect(v1.template.fields.map((f: any) => f.name)).toEqual(['id', 'regiao', 'produto', 'valor', 'dt']);
+    // $P{x} do SQL do dataset já nasce declarado, senão o relatório inicial não poderia ser publicado
+    expect(v1.template.parameters.map((p: any) => p.name).sort()).toEqual(['ini', 'regiao']);
   });
 
   it('salvar template inválido: 422 apontando o caminho do erro', async () => {
@@ -192,7 +194,9 @@ describe('relatórios: versões e publicação', () => {
   });
 
   it('não publica versão que não declara os parâmetros usados no SQL do dataset', async () => {
-    const r = await t.call('POST', `/reports/${ids.report}/publish`, { token: designer, body: { version: 1 } });
+    const noParams = { ...salesTemplate('sem parâmetros'), parameters: [] };
+    const saved = await t.call('POST', `/reports/${ids.report}/versions`, { token: designer, body: { template: noParams } });
+    const r = await t.call('POST', `/reports/${ids.report}/publish`, { token: designer, body: { version: saved.json.version } });
     expect(r.status).toBe(422);
     expect(r.json.error.details.missing).toEqual(['regiao', 'ini']);
     expect((await t.call('POST', `/reports/${ids.report}/publish`, { token: designer, body: { version: 99 } })).status).toBe(404);
@@ -299,6 +303,38 @@ describe('execução por usuários comuns', () => {
   it('12 execuções simultâneas (limite da conexão = 4) terminam todas com sucesso', async () => {
     const results = await Promise.all(Array.from({ length: 12 }, () => run(viewer, { params, format: 'html' })));
     expect(results.every((r) => r.status === 200)).toBe(true);
+  });
+});
+
+describe('preview do designer', () => {
+  const params = { regiao: 'Sul', ini: '2026-01-01' };
+  const preview = (token: string, body: object) => t.call('POST', `/reports/${ids.report}/preview`, { token, body });
+
+  it('roda um template NÃO salvo com dados reais e devolve HTML paginado', async () => {
+    const draft = salesTemplate('Rascunho não salvo');
+    (draft.bands.title.elements[0] as any).text = 'RASCUNHO {{ P.regiao }}';
+    const r = await preview(designer, { template: draft, params });
+    expect(r.status).toBe(200);
+    expect(r.json.html).toContain('RASCUNHO Sul');
+    expect(r.json.html).toContain('<section class="g-page"');
+    expect(r.json.rowCount).toBeGreaterThan(50);
+    expect(r.json.truncated).toBe(false);
+    expect(r.json.pageCount).toBeGreaterThanOrEqual(1);
+  });
+
+  it('limite de linhas: trunca e avisa', async () => {
+    const r = await preview(designer, { template: salesTemplate('x'), params, limit: 10 });
+    expect(r.json).toMatchObject({ rowCount: 10, truncated: true });
+  });
+
+  it('só TI; template inválido dá 422 com caminho; parâmetro ausente dá 400', async () => {
+    expect((await preview(viewer, { template: salesTemplate('x'), params })).status).toBe(403);
+    const bad = salesTemplate('x') as any;
+    bad.bands.detail.elements[0].text = '{{ F.produto + }}';
+    const r = await preview(designer, { template: bad, params });
+    expect(r.status).toBe(422);
+    expect(r.json.error.details[0].path).toBe('bands.detail.elements.0.text');
+    expect((await preview(designer, { template: salesTemplate('x'), params: {} })).status).toBe(400);
   });
 });
 

@@ -229,7 +229,7 @@ describe('carga: proteção do banco do cliente', () => {
     const sampler = (async () => {
       while (running) {
         const r = await monitor.query(
-          `SELECT count(*) FILTER (WHERE state = 'active' AND query LIKE '%pg_sleep(0.01)%')::int AS active, count(*)::int AS sessions
+          `SELECT count(*) FILTER (WHERE state = 'active' AND query LIKE '%pg_sleep(0.01)%')::int AS active, count(*) FILTER (WHERE query LIKE '%pg_sleep(0.01)%')::int AS sessions
            FROM pg_stat_activity WHERE application_name = 'gabarize-reports' AND datname = 'gz'`);
         peakActive = Math.max(peakActive, r.rows[0].active);
         peakSessions = Math.max(peakSessions, r.rows[0].sessions);
@@ -263,7 +263,7 @@ describe('carga: proteção do banco do cliente', () => {
     expect(new Set(ids).size).toBe(200);
     expect(all.every((e) => e.rowCount === 20 && e.fileAvailable)).toBe(true);
 
-    console.log(`[carga] 200 execuções em ${(elapsed / 1000).toFixed(1)} s | pico de consultas ativas no banco do cliente: ${peakActive} (limite 5) | pico de execuções 'running': ${peakRunning} | sessões abertas (soma de todas as conexões do teste): ${peakSessions} | amostras: ${samples}`);
+    console.log(`[carga] 200 execuções em ${(elapsed / 1000).toFixed(1)} s | pico de consultas ativas no banco do cliente: ${peakActive} (limite 5) | pico de execuções 'running': ${peakRunning} | sessões do pool testado (que rodaram a consulta de carga): ${peakSessions} | amostras: ${samples}`);
     expect(peakActive).toBeLessThanOrEqual(5);
     expect(peakActive).toBeGreaterThanOrEqual(4); // o limite foi realmente atingido (o teste discrimina)
     expect(peakSessions).toBeLessThanOrEqual(10);

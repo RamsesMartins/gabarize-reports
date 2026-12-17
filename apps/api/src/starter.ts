@@ -8,7 +8,8 @@ interface Field {
 const CONTENT_WIDTH = 523; // A4 retrato com margens de 36pt
 
 /** Template inicial para um relatório novo: título, cabeçalho de colunas e detalhe com os campos do dataset. */
-export function starterTemplate(name: string, fields: Field[]): TemplateInput {
+/** `paramNames`: parâmetros `$P{x}` do SQL do dataset; já nascem declarados (obrigatórios) para o relatório poder ser publicado. */
+export function starterTemplate(name: string, fields: Field[], paramNames: string[] = []): TemplateInput {
   const cols = fields.slice(0, 8);
   const w = cols.length ? CONTENT_WIDTH / cols.length : CONTENT_WIDTH;
   return {
@@ -16,7 +17,7 @@ export function starterTemplate(name: string, fields: Field[]): TemplateInput {
     name,
     page: { size: 'A4', orientation: cols.length > 5 ? 'landscape' : 'portrait', margins: { top: 36, right: 36, bottom: 36, left: 36 } },
     styles: { th: { bold: true, background: '#1f2937', color: '#ffffff', padding: 4, valign: 'middle' } },
-    parameters: [],
+    parameters: paramNames.map((n) => ({ name: n, type: 'string' as const, required: true })),
     fields: fields.map((f) => ({ name: f.name, type: f.type })),
     bands: {
       title: { height: 36, elements: [{ type: 'text', x: 0, y: 0, width: CONTENT_WIDTH, height: 28, text: name, style: { fontSize: 18, bold: true } }] },

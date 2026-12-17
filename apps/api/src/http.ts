@@ -35,7 +35,8 @@ export const idParams = z.object({ id: uuid });
 export function mapPgError(e: unknown): HttpError | undefined {
   const err = e as { code?: string; constraint?: string; detail?: string };
   if (err.code === '23505') return new HttpError(409, 'CONFLICT', 'Já existe um registro com este valor único', { constraint: err.constraint });
-  if (err.code === '23503') return new HttpError(409, 'IN_USE', 'Registro em uso por outros itens ou referência inexistente', { constraint: err.constraint });
+  // 23001 = restrict_violation (ON DELETE RESTRICT); alguns servidores reportam 23503
+  if (err.code === '23503' || err.code === '23001') return new HttpError(409, 'IN_USE', 'Registro em uso por outros itens ou referência inexistente', { constraint: err.constraint });
   if (err.code === '22P02') return new HttpError(400, 'VALIDATION', 'Identificador inválido');
   return undefined;
 }
