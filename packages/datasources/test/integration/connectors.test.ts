@@ -64,7 +64,7 @@ describe.each(ENABLED)('integração: %s', (name) => {
   });
 
   it('timeout cancela consulta pesada', async () => {
-    const heavy = prepareQuery('SELECT COUNT(*) AS c FROM gz_sales a, gz_sales b, gz_sales c', d);
+    const heavy = prepareQuery('SELECT COUNT(*) AS c FROM gz_sales a, gz_sales b, gz_sales c WHERE a.valor + b.valor * c.valor > a.id', d);
     const t0 = Date.now();
     await expect(collect(conn.stream(heavy, { timeoutMs: 800 }))).rejects.toMatchObject({ code: 'TIMEOUT' });
     expect(Date.now() - t0).toBeLessThan(15_000);

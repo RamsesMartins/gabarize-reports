@@ -35,8 +35,8 @@ deploy/                # docker-compose, Dockerfiles                            
 | Marco | Entrega | Critério de aceite |
 |---|---|---|
 | **M0 Fundação** | Monorepo, TS estrito, lint, CI, docker-compose (Postgres) | `npm test` e `npm run typecheck` verdes no CI |
-| **M1 Engine** ✅ iniciado | Schema, expressões, grupos, variáveis, stretch, paginação, HTML/PDF/XLSX, testes | Template de exemplo gera PDF/XLSX/HTML com várias páginas, subtotais e `PAGE_COUNT` corretos |
-| **M2 Datasources** | Conectores pg/mysql/mssql/oracle, tradução `$P{}`, read-only, timeout, limite de linhas, pool por conexão, introspecção, `AsyncIterable` de linhas | Mesma query parametrizada roda nos 4 bancos (testcontainers) |
+| **M1 Engine** ✅ concluído | Schema, expressões, grupos, variáveis, stretch, paginação, HTML/PDF/XLSX, testes | Template de exemplo gera PDF/XLSX/HTML com várias páginas, subtotais e `PAGE_COUNT` corretos |
+| **M2 Datasources** ✅ concluído | Conectores pg/mysql/mssql/oracle, tradução `$P{}`, read-only, timeout, limite de linhas, pool por conexão, introspecção, `AsyncIterable` de linhas | Mesma query parametrizada roda nos 4 bancos (testcontainers) |
 | **M3 API e metadados** | Migrações, usuários/perfis, CRUD de conexões/datasets/relatórios, credenciais criptografadas (AES-GCM), versionamento de template | CRUD coberto por testes; senha de conexão nunca volta pela API |
 | **M4 Execução** | `pg-boss`, workers, limite de concorrência por conexão, histórico, download, auditoria | 200 execuções simultâneas sem estourar o pool do banco do cliente |
 | **M5 Designer** | Canvas com bandas, réguas/grid/snap, paleta, propriedades, árvore de campos/parâmetros, editor de expressões, desfazer/refazer, preview com dados reais | TI monta o relatório de exemplo do zero sem editar JSON |
@@ -58,3 +58,21 @@ M5 é o maior risco de prazo e começa assim que o schema do M1 estabilizar (em 
 - TypeScript `strict`, ESM, testes com Vitest.
 - Toda propriedade de template nova entra no schema Zod com teste.
 - Qualquer expressão do usuário passa por `compileExpression` (validação em tempo de design) e roda só no sandbox.
+
+## 7. Notas do M2 (datasources)
+
+- **Proteção em camadas**: (1) usuário do banco somente leitura — a proteção real; (2) transação `READ ONLY` no Postgres, MySQL e Oracle; (3) `guardSql` aceita só uma instrução `SELECT/WITH`, sem escrita/DDL/`INTO`/`EXEC`, ignorando literais, identificadores e comentários; (4) binds nativos, valores nunca entram no SQL. **O SQL Server não tem transação somente leitura**, então lá só valem (1) e (3): exigir usuário com permissão apenas de leitura.
+- **Comentários são removidos** do SQL antes de ir ao banco (inclui hints `/*+ */`).
+- **Tipos**: `numeric`/`decimal` chegam como `number`; `DATE` puro chega como `'AAAA-MM-DD'` (sem fuso) em Postgres/MySQL/MSSQL; no Oracle `DATE` carrega hora e chega como `Date`. Colunas Oracle em maiúsculas são normalizadas para minúsculas (`F.nome`).
+- **Concorrência**: `DatasourceManager` mantém pool + semáforo por conexão cadastrada (`maxConcurrent`, fila com tempo de espera). Mudou a configuração (inclusive a senha) → o pool antigo é fechado.
+- **Oracle ORA-01466**: logo após um DDL na tabela, o snapshot read-only falha; o conector tenta de novo até 3 vezes (1,5 s) antes da primeira linha.
+- **Introspecção do Oracle** cobre só o schema do próprio usuário. MySQL usa escape client-side do `mysql2` (o driver não faz stream com prepared statements).
+- **`describe` no MSSQL** com `ORDER BY` sem `TOP` na consulta cai num fallback (`SET ROWCOUNT 1`).
+
+### Testes de integração
+```bash
+cd packages/datasources
+docker compose -f docker-compose.test.yml up -d --wait   # postgres, mysql, mssql, oracle
+npm run test:integration
+```
+O SQL Server é amd64: em Apple Silicon roda emulado (mais lento).

@@ -4,6 +4,7 @@ Plataforma web de relatórios formatados (estilo JasperReports/iReport): TI cada
 
 - Plano e marcos: [docs/PLANO_MVP.md](docs/PLANO_MVP.md)
 - `packages/engine`: motor (schema do template, expressões, grupos/variáveis, paginação, PDF/XLSX/HTML)
+- `packages/datasources`: conectores Postgres/MySQL/MSSQL/Oracle (binds, somente leitura, streaming, timeout, limites, introspecção, concorrência por conexão)
 
 ```bash
 npm install

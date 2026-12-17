@@ -45,7 +45,30 @@ export class OracleConnector extends BaseConnector {
     return Object.fromEntries(Object.entries(q.named).map(([k, v]) => [k, v === undefined ? null : v]));
   }
 
+  /**
+   * ORA-01466: o snapshot do `SET TRANSACTION READ ONLY` é anterior a um DDL recente na tabela.
+   * Some em poucos segundos; tentamos de novo (só se nenhuma linha foi entregue ainda).
+   */
   protected async *open(q: PreparedQuery, opts: ResolvedOptions): AsyncGenerator<Row> {
+    for (let attempt = 0; ; attempt++) {
+      let delivered = false;
+      try {
+        for await (const row of this.openOnce(q, opts)) {
+          delivered = true;
+          yield row;
+        }
+        return;
+      } catch (e) {
+        if (!delivered && attempt < 3 && /ORA-01466/.test((e as Error).message)) {
+          await new Promise((r) => setTimeout(r, 1500));
+          continue;
+        }
+        throw e;
+      }
+    }
+  }
+
+  private async *openOnce(q: PreparedQuery, opts: ResolvedOptions): AsyncGenerator<Row> {
     const conn = await (await this.pool()).getConnection();
     let stream: ReturnType<oracledb.Connection['queryStream']> | undefined;
     try {
