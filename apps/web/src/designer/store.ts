@@ -16,6 +16,9 @@ export interface ReportMeta {
   publishedVersion: number | null;
 }
 
+/** Consulta do relatório (faz parte da versão). `datasetName` preenchido = ainda vem de um dataset compartilhado. */
+export interface SourceDef { connectionId: string; sql: string; datasetName?: string | null }
+
 export interface GridState {
   show: boolean;
   snap: boolean;
@@ -30,6 +33,8 @@ const EMPTY: Template = M.loadTemplate({ schemaVersion: 1, name: 'Novo relatóri
 interface State {
   template: Template;
   savedJson: string;
+  source: SourceDef | null;
+  savedSourceJson: string;
   past: Template[];
   future: Template[];
   coalesce: { key: string; at: number } | null;
@@ -39,7 +44,9 @@ interface State {
   clipboard: Element | null;
   meta: ReportMeta | null;
 
-  load(template: Template, meta: ReportMeta | null): void;
+  load(template: Template, meta: ReportMeta | null, source?: SourceDef | null): void;
+  /** Troca a consulta do rascunho (só vira definitivo ao salvar a versão). */
+  setSource(source: { connectionId: string; sql: string }): void;
   markSaved(meta?: Partial<ReportMeta>): void;
   /** Aplica uma edição no rascunho. Edições com a mesma `coalesceKey` em sequência viram um único passo do histórico. */
   edit(fn: (draft: Template) => void, coalesceKey?: string): void;
@@ -65,6 +72,8 @@ const clone = <T,>(v: T): T => structuredClone(v);
 export const useDesigner = create<State>()((set, get) => ({
   template: EMPTY,
   savedJson: JSON.stringify(EMPTY),
+  source: null,
+  savedSourceJson: 'null',
   past: [],
   future: [],
   coalesce: null,
@@ -74,12 +83,16 @@ export const useDesigner = create<State>()((set, get) => ({
   clipboard: null,
   meta: null,
 
-  load(template, meta) {
-    set({ template, savedJson: JSON.stringify(template), past: [], future: [], coalesce: null, selection: { kind: 'none' }, meta });
+  load(template, meta, source = null) {
+    set({ template, savedJson: JSON.stringify(template), source, savedSourceJson: JSON.stringify(source), past: [], future: [], coalesce: null, selection: { kind: 'none' }, meta });
   },
 
   markSaved(meta) {
-    set((s) => ({ savedJson: JSON.stringify(s.template), meta: s.meta && meta ? { ...s.meta, ...meta } : s.meta }));
+    set((s) => ({ savedJson: JSON.stringify(s.template), savedSourceJson: JSON.stringify(s.source), meta: s.meta && meta ? { ...s.meta, ...meta } : s.meta }));
+  },
+
+  setSource(source) {
+    set({ source: { connectionId: source.connectionId, sql: source.sql, datasetName: null } });
   },
 
   edit(fn, coalesceKey) {
@@ -198,4 +211,8 @@ function reconcileSelection(set: (p: Partial<State>) => void, get: () => State) 
   if (selection.kind === 'band' && !M.getBand(template, selection.key)) set({ selection: { kind: 'none' } });
 }
 
-export const isDirty = (s: Pick<State, 'template' | 'savedJson'>) => JSON.stringify(s.template) !== s.savedJson;
+export const isDirty = (s: Pick<State, 'template' | 'savedJson' | 'source' | 'savedSourceJson'>) =>
+  JSON.stringify(s.template) !== s.savedJson || JSON.stringify(s.source) !== s.savedSourceJson;
+
+/** O que enviar como `source` ao salvar: a consulta própria; nada se a versão ainda usa o dataset compartilhado. */
+export const sourceToSave = (s: Pick<State, 'source'>) => (s.source && !s.source.datasetName ? { connectionId: s.source.connectionId, sql: s.source.sql } : undefined);

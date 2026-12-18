@@ -4,7 +4,7 @@ import { z } from 'zod';
 import type { Config } from '../config';
 import type { Deps } from '../app';
 import { decryptSecret, encryptSecret } from '../crypto';
-import { idParams, notFound, parse } from '../http';
+import { HttpError, idParams, notFound, parse } from '../http';
 
 const Body = z.object({
   name: z.string().min(1).max(100),
@@ -80,6 +80,9 @@ export function connectionRoutes(app: FastifyInstance, { db, config, manager, gu
   app.delete('/connections/:id', designers, async (req, reply) => {
     const { id } = parse(idParams, req.params);
     await load(id);
+    // versões de relatório guardam a conexão dentro do JSON (sem chave estrangeira): checa aqui
+    const used = await db.one<{ n: number }>(`SELECT count(*)::int AS n FROM report_versions WHERE source->>'connectionId' = $1`, [id]);
+    if (used!.n > 0) throw new HttpError(409, 'IN_USE', `Esta conexão é usada pela consulta de ${used!.n} versão(ões) de relatório e não pode ser excluída`);
     await db.query('DELETE FROM connections WHERE id = $1', [id]); // 409 se houver datasets
     await manager.invalidate(id);
     await audit(req, 'delete', 'connection', id);

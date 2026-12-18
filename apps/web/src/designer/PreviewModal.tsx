@@ -5,7 +5,7 @@ import { Modal } from './ui';
 
 interface PreviewResult { html: string; pageCount: number; rowCount: number; truncated: boolean }
 
-export function PreviewModal({ reportId, template, onClose }: { reportId: string; template: Template; onClose(): void }) {
+export function PreviewModal({ reportId, template, source, onClose }: { reportId: string; template: Template; source: { connectionId: string; sql: string } | undefined; onClose(): void }) {
   const storeKey = `gz_preview_${reportId}`;
   const [values, setValues] = useState<Record<string, string>>(() => {
     try { return JSON.parse(localStorage.getItem(storeKey) ?? '{}'); } catch { return {}; }
@@ -29,7 +29,7 @@ export function PreviewModal({ reportId, template, onClose }: { reportId: string
     setBusy(true); setError('');
     localStorage.setItem(storeKey, JSON.stringify(values));
     try {
-      setResult(await api.post<PreviewResult>(`/reports/${reportId}/preview`, { template, params, limit }));
+      setResult(await api.post<PreviewResult>(`/reports/${reportId}/preview`, { template, params, limit, source }));
     } catch (e) {
       setResult(null);
       const det = (e as { details?: { path: string; message: string }[] }).details;

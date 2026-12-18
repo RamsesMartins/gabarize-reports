@@ -27,12 +27,8 @@ const SourceBody = z.object({ connectionId: uuid, sql: z.string().max(100_000).d
 
 export function reportRoutes(app: FastifyInstance, { db, config, manager, guard, audit }: Deps) {
   const designers = { preHandler: guard('admin', 'designer') };
-  const { loadWithConnection, checkSql, describe, loadConnection } = sourceHelpers({ db, config, manager });
+  const { checkSql, describe, loadConnection } = sourceHelpers({ db, config, manager });
   const embeddedName = (reportName: string) => `${reportName} · consulta ${randomBytes(4).toString('hex')}`;
-  const datasetView = (r: any) => ({
-    id: r.id, connectionId: r.connection_id, sql: r.sql, fields: r.fields, embedded: r.embedded,
-    parameters: extractParamNames(r.sql, r.dialect ?? 'postgres'),
-  });
 
   const load = async (id: string) => {
     const r = await db.one(`${SELECT} WHERE r.id = $1`, [id]);
@@ -83,8 +79,8 @@ export function reportRoutes(app: FastifyInstance, { db, config, manager, guard,
         [b.name, b.description ?? null, datasetId, b.visibility, req.auth.id],
       );
       await c.query(
-        `INSERT INTO report_versions (report_id, version, template, comment, created_by) VALUES ($1, 1, $2, 'Versão inicial', $3)`,
-        [r.rows[0].id, JSON.stringify(template), req.auth.id],
+        `INSERT INTO report_versions (report_id, version, template, source, comment, created_by) VALUES ($1, 1, $2, $3, 'Versão inicial', $4)`,
+        [r.rows[0].id, JSON.stringify(template), b.source ? JSON.stringify(b.source) : null, req.auth.id],
       );
       return r.rows[0].id as string;
     });
@@ -117,51 +113,7 @@ export function reportRoutes(app: FastifyInstance, { db, config, manager, guard,
     return reply.status(204).send();
   });
 
-  // ---------- fonte de dados (conexão + SQL) do relatório ----------
-
-  const reportDataset = async (reportId: string) => {
-    const report = await load(reportId);
-    const { row } = await loadWithConnection(report.dataset_id);
-    const others = (await db.one<{ n: number }>('SELECT count(*)::int AS n FROM reports WHERE dataset_id = $1 AND id <> $2', [report.dataset_id, reportId]))!.n;
-    return { report, row, others };
-  };
-
-  app.get('/reports/:id/source', designers, async (req) => {
-    const { row, others } = await reportDataset(parse(idParams, req.params).id);
-    return { ...datasetView(row), datasetName: row.embedded ? null : row.name, sharedWith: row.embedded ? 0 : others };
-  });
-
-  /**
-   * Define conexão e SQL do relatório. Consulta própria: atualiza no lugar. Dataset compartilhado: pede `mode`
-   * — 'own' cria uma consulta própria só deste relatório; 'shared' altera o dataset para todos os relatórios que o usam.
-   */
-  app.put('/reports/:id/source', designers, async (req) => {
-    const { id } = parse(idParams, req.params);
-    const b = parse(SourceBody.extend({ mode: z.enum(['own', 'shared']).optional() }), req.body);
-    const { report, row, others } = await reportDataset(id);
-    if (!row.embedded && !b.mode && others > 0) {
-      throw new HttpError(409, 'SHARED_DATASET', `Este relatório usa o dataset “${row.name}”, compartilhado com mais ${others} relatório(s). Escolha: criar uma consulta própria ou alterar para todos.`, { sharedWith: others });
-    }
-    await checkSql(b.sql, b.connectionId);
-    const { cfg } = await loadConnection(b.connectionId);
-    const described = await describe(b.connectionId, cfg, b.sql);
-    const fields = described ?? [];
-    let datasetId = report.dataset_id as string;
-    await db.tx(async (c) => {
-      if (!row.embedded && b.mode === 'own') {
-        datasetId = (await c.query(
-          'INSERT INTO datasets (name, connection_id, sql, fields, embedded, created_by) VALUES ($1,$2,$3,$4,true,$5) RETURNING id',
-          [embeddedName(report.name), b.connectionId, b.sql, JSON.stringify(fields), req.auth.id],
-        )).rows[0].id;
-        await c.query('UPDATE reports SET dataset_id = $2, updated_at = now() WHERE id = $1', [id, datasetId]);
-      } else {
-        await c.query('UPDATE datasets SET connection_id = $2, sql = $3, fields = $4, updated_at = now() WHERE id = $1', [datasetId, b.connectionId, b.sql, JSON.stringify(fields)]);
-      }
-    });
-    await audit(req, 'update_source', 'report', id, { connectionId: b.connectionId, mode: b.mode ?? 'own-query' });
-    const { row: after } = await loadWithConnection(datasetId);
-    return { ...datasetView(after), datasetName: after.embedded ? null : after.name, sharedWith: 0, describeFailed: !described };
-  });
+  // ---------- fonte de dados (conexão + SQL): vive dentro de cada versão ----------
 
   /** Testa conexão + SQL ainda não salvos: campos, parâmetros e as primeiras linhas. */
   app.post('/source/preview', designers, async (req) => {
@@ -199,23 +151,35 @@ export function reportRoutes(app: FastifyInstance, { db, config, manager, guard,
 
   app.get('/reports/:id/versions/:version', designers, async (req) => {
     const { id, version } = parse(z.object({ id: uuid, version: z.coerce.number().int().min(1) }), req.params);
-    const v = await db.one('SELECT version, template, comment, created_at FROM report_versions WHERE report_id = $1 AND version = $2', [id, version]);
+    const v = await db.one(
+      `SELECT v.version, v.template, v.comment, v.created_at,
+              COALESCE((v.source->>'connectionId')::uuid, d.connection_id) AS "connectionId", COALESCE(v.source->>'sql', d.sql) AS sql,
+              (v.source IS NULL AND NOT d.embedded) AS "fromDataset", d.name AS "datasetName"
+       FROM report_versions v JOIN reports r ON r.id = v.report_id JOIN datasets d ON d.id = r.dataset_id
+       WHERE v.report_id = $1 AND v.version = $2`,
+      [id, version],
+    );
     if (!v) throw notFound('Versão');
-    return v;
+    // `source` = a consulta que esta versão executa; `datasetName` só quando ela vem de um dataset compartilhado
+    return {
+      version: v.version, template: v.template, comment: v.comment, created_at: v.created_at,
+      source: { connectionId: v.connectionId, sql: v.sql, datasetName: v.fromDataset ? v.datasetName : null },
+    };
   });
 
   /** Salvar no designer = nova versão (rascunho). Só vira o que os usuários executam ao publicar. */
   app.post('/reports/:id/versions', designers, async (req, reply) => {
     const { id } = parse(idParams, req.params);
-    const b = parse(z.object({ template: z.unknown(), comment: z.string().max(300).optional() }), req.body);
+    const b = parse(z.object({ template: z.unknown(), comment: z.string().max(300).optional(), source: SourceBody.optional() }), req.body);
     await load(id);
     const template = checkTemplate(b.template);
+    if (b.source) await checkSql(b.source.sql, b.source.connectionId); // 422 se não for um SELECT seguro; 404 se a conexão não existe
     const version = await db.tx(async (c) => {
       await c.query('SELECT id FROM reports WHERE id = $1 FOR UPDATE', [id]); // serializa versões concorrentes
       const next = (await c.query('SELECT coalesce(max(version), 0) + 1 AS n FROM report_versions WHERE report_id = $1', [id])).rows[0].n;
       await c.query(
-        'INSERT INTO report_versions (report_id, version, template, comment, created_by) VALUES ($1,$2,$3,$4,$5)',
-        [id, next, JSON.stringify(template), b.comment ?? null, req.auth.id],
+        'INSERT INTO report_versions (report_id, version, template, source, comment, created_by) VALUES ($1,$2,$3,$4,$5,$6)',
+        [id, next, JSON.stringify(template), b.source ? JSON.stringify(b.source) : null, b.comment ?? null, req.auth.id],
       );
       await c.query('UPDATE reports SET updated_at = now() WHERE id = $1', [id]);
       return next as number;
@@ -228,9 +192,16 @@ export function reportRoutes(app: FastifyInstance, { db, config, manager, guard,
     const { id } = parse(idParams, req.params);
     const { version } = parse(z.object({ version: z.number().int().min(1) }), req.body);
     const report = await load(id);
-    const v = await db.one('SELECT template FROM report_versions WHERE report_id = $1 AND version = $2', [id, version]);
+    // valida a consulta DA VERSÃO que vai ser publicada
+    const v = await db.one(
+      `SELECT v.template, COALESCE(v.source->>'sql', d.sql) AS sql, c.dialect
+       FROM report_versions v JOIN reports r ON r.id = v.report_id JOIN datasets d ON d.id = r.dataset_id
+       JOIN connections c ON c.id = COALESCE((v.source->>'connectionId')::uuid, d.connection_id)
+       WHERE v.report_id = $1 AND v.version = $2`,
+      [id, version],
+    );
     if (!v) throw notFound('Versão');
-    const ds = await db.one('SELECT d.sql, c.dialect FROM datasets d JOIN connections c ON c.id = d.connection_id WHERE d.id = $1', [report.dataset_id]);
+    const ds = { sql: v.sql as string, dialect: v.dialect };
     if (!ds.sql.trim()) throw new HttpError(422, 'NO_SOURCE', 'Defina a consulta (conexão e SQL) do relatório antes de publicar');
     // todo $P{x} do SQL precisa existir como parâmetro do relatório, senão a execução falharia
     const declared = new Set<string>((v.template.parameters ?? []).map((p: { name: string }) => p.name));

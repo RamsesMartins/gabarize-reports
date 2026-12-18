@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { api, ApiError, errorText, type ReportRow, type ReportSource } from '../api';
+import { api, ApiError, errorText, type ReportRow } from '../api';
 import { Icon } from '../components/Icon';
 import { useConfirm, useToast } from '../components/feedback';
 import { Canvas, DND_TYPE, type DndPayload } from './Canvas';
 import { DataPanel } from './DataPanel';
 import * as M from './model';
 import { PreviewModal } from './PreviewModal';
-import { SourceModal } from './SourceModal';
+import { SourceModal, type AppliedSource } from './SourceModal';
 import { Properties } from './Properties';
-import { isDirty, useDesigner } from './store';
+import { isDirty, sourceToSave, useDesigner, type SourceDef } from './store';
 import { Modal } from './ui';
 import { VersionsModal } from './VersionsModal';
 
@@ -28,10 +28,10 @@ export function Designer() {
   const open = useCallback(async (version?: number) => {
     const report = await api.get<ReportRow>(`/reports/${id}`);
     const v = version ?? report.latestVersion ?? 1;
-    const ver = await api.get<{ template: unknown }>(`/reports/${id}/versions/${v}`);
+    const ver = await api.get<{ template: unknown; source: SourceDef }>(`/reports/${id}/versions/${v}`);
     useDesigner.getState().load(M.loadTemplate(ver.template), {
       reportId: report.id, name: report.name, datasetId: report.datasetId, latestVersion: report.latestVersion, publishedVersion: report.publishedVersion,
-    });
+    }, ver.source);
     setReady(true);
   }, [id]);
 
@@ -55,30 +55,27 @@ function Workspace({ reload }: { reload(version?: number): Promise<void> }) {
   const canUndo = useDesigner((s) => s.past.length > 0);
   const canRedo = useDesigner((s) => s.future.length > 0);
   const [modal, setModal] = useState<null | 'preview' | 'versions' | 'save' | 'issues' | 'source'>(null);
-  const [hasSource, setHasSource] = useState(true);
+  const source = useDesigner((s) => s.source);
+  const hasSource = !!source?.sql.trim();
 
   // relatório sem consulta ainda: abre direto a definição da fonte de dados
   useEffect(() => {
-    api.get<ReportSource>(`/reports/${meta.reportId}/source`).then((s) => {
-      setHasSource(!!s.sql.trim());
-      if (!s.sql.trim()) return setModal('source');
-      // a consulta foi salva mas o layout não chegou a ser (ex.: fechou a aba): traz campos e filtros da consulta
-      if (s.fields.length && useDesigner.getState().template.fields.length === 0) sourceApplied(s);
-    }).catch(() => {});
+    const st = useDesigner.getState();
+    // sem consulta, ou com consulta mas sem campos no layout: a pessoa precisa passar pela fonte de dados
+    if (!st.source?.sql.trim() || st.template.fields.length === 0) setModal('source');
   }, [meta.reportId]);
 
-  const sourceApplied = (src: ReportSource) => {
+  const sourceApplied = (src: AppliedSource) => {
     let result: ReturnType<typeof M.applySource> | undefined;
     let laidOut = false;
+    useDesigner.getState().setSource({ connectionId: src.connectionId, sql: src.sql });
     useDesigner.getState().edit((t) => { result = M.applySource(t, src.fields, src.parameters); laidOut = M.autoLayout(t, Object.fromEntries(src.fields.map((f) => [f.name, f.dbType]))); });
-    setHasSource(!!src.sql.trim());
     setModal(null);
     const bits = [`${src.fields.length} campo(s)`];
     if (laidOut) bits.push('colunas montadas');
     if (result?.addedParams.length) bits.push(`filtro(s) criado(s): ${result.addedParams.join(', ')}`);
     if (result?.removedFields.length) bits.push(`campos que saíram: ${result.removedFields.join(', ')}`);
-    say(`Consulta aplicada — ${bits.join(' · ')}. Salve para guardar o layout.`);
-    if (src.describeFailed) say('Não foi possível ler as colunas no banco agora; confira a conexão.', 'err');
+    say(`Consulta aplicada ao rascunho — ${bits.join(' · ')}. Salve para guardar a versão.`);
   };
   const [saveIssues, setSaveIssues] = useState<{ path: string; message: string }[]>([]);
   const [comment, setComment] = useState('');
@@ -92,7 +89,7 @@ function Workspace({ reload }: { reload(version?: number): Promise<void> }) {
   const save = async () => {
     setBusy(true); setSaveIssues([]);
     try {
-      const r = await api.post<{ version: number }>(`/reports/${meta.reportId}/versions`, { template, comment: comment || undefined });
+      const r = await api.post<{ version: number }>(`/reports/${meta.reportId}/versions`, { template, comment: comment || undefined, source: sourceToSave(useDesigner.getState()) });
       useDesigner.getState().markSaved({ latestVersion: r.version });
       setModal(null); setComment('');
       say(`Salvo como versão ${r.version}`);
@@ -198,8 +195,8 @@ function Workspace({ reload }: { reload(version?: number): Promise<void> }) {
         <Properties />
       </div>
 
-      {modal === 'source' && <SourceModal reportId={meta.reportId} published={meta.publishedVersion} onClose={() => setModal(null)} onApplied={sourceApplied} />}
-      {modal === 'preview' && <PreviewModal reportId={meta.reportId} template={template} onClose={() => setModal(null)} />}
+      {modal === 'source' && <SourceModal source={source} needsFields={template.fields.length === 0} published={meta.publishedVersion} onClose={() => setModal(null)} onApplied={sourceApplied} />}
+      {modal === 'preview' && <PreviewModal reportId={meta.reportId} template={template} source={sourceToSave(useDesigner.getState())} onClose={() => setModal(null)} />}
       {modal === 'versions' && (
         <VersionsModal reportId={meta.reportId} published={meta.publishedVersion} dirty={dirty} onClose={() => setModal(null)}
           onOpen={async (v) => { await reload(v); setModal(null); }} onPublish={publish} onUnpublish={unpublish} />

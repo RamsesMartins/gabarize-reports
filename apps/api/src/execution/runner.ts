@@ -88,12 +88,13 @@ export async function runExecution({ config, db, manager }: RunnerDeps, executio
     }
 
     const ctx = await db.one(
-      `SELECT r.name, d.sql, d.connection_id, v.template, c.dialect, c.host, c.port, c.database, c.username,
+      // a consulta é a da versão executada (v.source); o dataset só vale para versões sem consulta própria
+      `SELECT r.name, COALESCE(v.source->>'sql', d.sql) AS sql, c.id AS connection_id, v.template, c.dialect, c.host, c.port, c.database, c.username,
               c.password_enc, c.ssl, c.trust_cert, c.pool_max, c.max_concurrent
        FROM reports r
        JOIN datasets d ON d.id = r.dataset_id
-       JOIN connections c ON c.id = d.connection_id
        JOIN report_versions v ON v.report_id = r.id AND v.version = $2
+       JOIN connections c ON c.id = COALESCE((v.source->>'connectionId')::uuid, d.connection_id)
        WHERE r.id = $1`,
       [claimed.report_id, claimed.version],
     );

@@ -84,17 +84,20 @@ export function executionRoutes(app: FastifyInstance, { db, config, manager, bos
       req.body,
     );
 
-    const report = await db.one(
-      `SELECT r.*, d.connection_id, c.max_concurrent
-       FROM reports r JOIN datasets d ON d.id = r.dataset_id JOIN connections c ON c.id = d.connection_id WHERE r.id = $1`,
-      [id],
-    );
+    const report = await db.one('SELECT r.* FROM reports r WHERE r.id = $1', [id]);
     // 404 (e não 403) para quem não pode ver: não revela que o relatório existe
     if (!report || !(await canRun(req.auth, report))) throw notFound('Relatório');
     if (b.version != null && !privileged(req.auth)) throw forbidden('Somente a versão publicada pode ser executada');
 
     const versionNo = b.version ?? report.published_version ?? (await db.one('SELECT max(version) AS v FROM report_versions WHERE report_id = $1', [id]))?.v;
-    const v = await db.one('SELECT template FROM report_versions WHERE report_id = $1 AND version = $2', [id, versionNo]);
+    // a conexão vem da consulta da versão (v.source); sem ela, do dataset do relatório
+    const v = await db.one(
+      `SELECT v.template, c.id AS connection_id, c.max_concurrent
+       FROM report_versions v JOIN reports r ON r.id = v.report_id JOIN datasets d ON d.id = r.dataset_id
+       JOIN connections c ON c.id = COALESCE((v.source->>'connectionId')::uuid, d.connection_id)
+       WHERE v.report_id = $1 AND v.version = $2`,
+      [id, versionNo],
+    );
     if (!v) throw notFound('Versão');
 
     const { template, issues } = validateTemplate(v.template);
@@ -114,7 +117,7 @@ export function executionRoutes(app: FastifyInstance, { db, config, manager, bos
       [id, report.name, versionNo, req.auth.id, JSON.stringify(params), b.format],
     );
     try {
-      await enqueue(boss, { executionId: exec.id, connectionId: report.connection_id, maxConcurrent: report.max_concurrent });
+      await enqueue(boss, { executionId: exec.id, connectionId: v.connection_id, maxConcurrent: v.max_concurrent });
     } catch (e) {
       await db.query(`UPDATE executions SET status = 'error', error_code = 'INTERNAL', error = 'Fila indisponível', finished_at = now() WHERE id = $1`, [exec.id]);
       throw new HttpError(503, 'QUEUE_UNAVAILABLE', 'Fila de execução indisponível; tente novamente');
@@ -148,16 +151,17 @@ export function executionRoutes(app: FastifyInstance, { db, config, manager, bos
         template: z.unknown(),
         params: z.record(z.unknown()).default({}),
         limit: z.number().int().min(1).max(5000).default(500),
+        // consulta do rascunho aberto no designer; sem ela, a do dataset do relatório
+        source: z.object({ connectionId: uuid, sql: z.string().max(100_000) }).optional(),
       }),
       req.body,
     );
-    const report = await db.one(
-      `SELECT d.sql, d.connection_id, c.dialect, c.host, c.port, c.database, c.username, c.password_enc,
-              c.ssl, c.trust_cert, c.pool_max, c.max_concurrent
-       FROM reports r JOIN datasets d ON d.id = r.dataset_id JOIN connections c ON c.id = d.connection_id WHERE r.id = $1`,
-      [id],
-    );
-    if (!report) throw notFound('Relatório');
+    const def = b.source ?? (await db.one('SELECT d.connection_id AS "connectionId", d.sql FROM reports r JOIN datasets d ON d.id = r.dataset_id WHERE r.id = $1', [id]));
+    if (!def) throw notFound('Relatório');
+    if (!def.sql.trim()) throw new HttpError(422, 'NO_SOURCE', 'Defina a consulta (conexão e SQL) em “Fonte de dados” antes de visualizar');
+    const report = await db.one('SELECT * FROM connections WHERE id = $1', [def.connectionId]);
+    if (!report) throw notFound('Conexão');
+    report.sql = def.sql; report.connection_id = def.connectionId;
     const { template, issues } = validateTemplate(b.template);
     if (!template) throw new HttpError(422, 'INVALID_TEMPLATE', 'Template inválido', issues);
     const params = resolveParameters(template, b.params);
