@@ -10,6 +10,7 @@ import { Login } from './pages/Login';
 import { Executions } from './pages/Executions';
 import { Reports } from './pages/Reports';
 import { Run } from './pages/Run';
+import { Schedules } from './pages/Schedules';
 import { Users } from './pages/Users';
 
 const ROLE_LABEL = { admin: 'Administrador', designer: 'TI', viewer: 'Usuário' } as const;
@@ -34,6 +35,7 @@ function Shell() {
             <span className="nav-sep" />
             <Nav to="/reports" icon="designer">Designer</Nav>
             <Nav to="/datasets" icon="table">Datasets</Nav>
+            <Nav to="/schedules" icon="clock">Agendamentos</Nav>
             <Nav to="/connections" icon="database">Conexões</Nav>
           </>}
           {user!.role === 'admin' && <Nav to="/users" icon="users">Usuários</Nav>}
@@ -72,6 +74,7 @@ export function App() {
           <Route path="/executions" element={<Executions />} />
           <Route element={<Private tech />}>
             <Route path="/users" element={<Users />} />
+            <Route path="/schedules" element={<Schedules />} />
             <Route path="/reports" element={<Reports />} />
             <Route path="/datasets" element={<Datasets />} />
             <Route path="/connections" element={<Connections />} />

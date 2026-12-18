@@ -17,14 +17,21 @@
     "@fastify/static": "^11.0.0",
     "@gabarize/datasources": "*",
     "@gabarize/engine": "*",
+    "cron-parser": "^5.10.7",
     "fastify": "^5.0.0",
+    "nodemailer": "^10.6.7",
     "pg": "^8.13.0",
     "pg-boss": "^12.42.1",
     "tsx": "^4.19.0",
     "zod": "^3.23.8"
   },
   "devDependencies": {
+    "@types/mailparser": "^3.9.0",
     "@types/node": "^22.0.0",
-    "@types/pg": "^8.11.10"
+    "@types/nodemailer": "^8.0.2",
+    "@types/pg": "^8.11.10",
+    "@types/smtp-server": "^3.5.13",
+    "mailparser": "^3.15.5",
+    "smtp-server": "^3.22.0"
   }
 }

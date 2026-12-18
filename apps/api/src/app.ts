@@ -16,6 +16,7 @@ import { authRoutes } from './routes/auth';
 import { connectionRoutes } from './routes/connections';
 import { datasetRoutes } from './routes/datasets';
 import { executionRoutes } from './routes/execution';
+import { scheduleRoutes } from './routes/schedules';
 import { reportRoutes } from './routes/reports';
 import { userRoutes } from './routes/users';
 
@@ -162,6 +163,7 @@ export async function buildApp(config: Config, db: Db, manager: DatasourceManage
     datasetRoutes(api, deps);
     reportRoutes(api, deps);
     executionRoutes(api, deps);
+    scheduleRoutes(api, deps);
   }, { prefix: '/api' });
 
   app.addHook('onClose', async () => {

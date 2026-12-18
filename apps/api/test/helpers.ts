@@ -33,6 +33,10 @@ export const testConfig = (schema: string, over: Partial<Config> = {}): Config =
   logLevel: 'silent',
   loginRateMax: 1000,
   loginLockMax: 10,
+  timezone: 'America/Sao_Paulo',
+  scheduleMinIntervalSec: 300,
+  scheduleTickMs: 60_000,
+  mailMaxBytes: 20 * 1024 * 1024,
   bootstrapAdmin: { email: 'admin@example.com', password: ADMIN_PASSWORD },
   ...over,
 });

@@ -62,7 +62,7 @@ const isRealDate = (s: string) => {
 };
 
 /** Converte o que foi digitado nos tipos do relatório. Devolve os erros por parâmetro para mostrar ao lado do campo. */
-export function buildParams(defs: ParamDef[], values: FormValues): { params: Record<string, unknown>; errors: Record<string, string> } {
+export function buildParams(defs: ParamDef[], values: FormValues, opts: { relativeDates?: boolean } = {}): { params: Record<string, unknown>; errors: Record<string, string> } {
   const params: Record<string, unknown> = {};
   const errors: Record<string, string> = {};
   const convert = (p: ParamDef, raw: string): { v: unknown } | { err: string } => {
@@ -70,7 +70,7 @@ export function buildParams(defs: ParamDef[], values: FormValues): { params: Rec
       const n = Number(raw.replace(',', '.'));
       return Number.isFinite(n) ? { v: n } : { err: 'Informe um número' };
     }
-    if (p.type === 'date') return isRealDate(raw) ? { v: raw } : { err: 'Data inválida' };
+    if (p.type === 'date') return isRealDate(raw) || (opts.relativeDates && raw.startsWith('@')) ? { v: raw } : { err: 'Data inválida' };
     if (p.type === 'boolean') return { v: raw === 'true' };
     return { v: raw };
   };

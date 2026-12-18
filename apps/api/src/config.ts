@@ -39,7 +39,31 @@ export interface Config {
   loginLockMax: number;
   /** Primeiro administrador. Sem `password`, uma senha aleatória é gerada e impressa uma vez no log. */
   bootstrapAdmin?: { email: string; password?: string };
+  /** Servidor SMTP para os envios dos agendamentos. Sem ele, agendamentos podem ser criados mas não enviam. */
+  smtp?: SmtpConfig;
+  /** Fuso padrão dos agendamentos (IANA). */
+  timezone: string;
+  /** Intervalo mínimo entre disparos de um mesmo agendamento. */
+  scheduleMinIntervalSec: number;
+  /** De quanto em quanto tempo o agendador procura disparos vencidos. */
+  scheduleTickMs: number;
+  /** Tamanho máximo do anexo do e-mail (muitos servidores recusam mais que ~25 MB). */
+  mailMaxBytes: number;
 }
+
+export interface SmtpConfig {
+  host: string;
+  port: number;
+  /** TLS direto (porta 465). Com `false`, usa STARTTLS quando o servidor oferece. */
+  secure: boolean;
+  user?: string;
+  pass?: string;
+  from: string;
+  /** Se informado, só estes domínios podem receber (evita mandar dados da empresa para fora). */
+  allowedDomains: string[];
+}
+
+const list = (v: string | undefined) => (v ?? '').split(',').map((x) => x.trim().toLowerCase().replace(/^@/, '')).filter(Boolean);
 
 function required(env: NodeJS.ProcessEnv, key: string): string {
   const v = env[key];
@@ -77,6 +101,21 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     logLevel: env.GZ_LOG_LEVEL ?? 'info',
     loginRateMax: Number(env.GZ_LOGIN_RATE_MAX ?? 120),
     loginLockMax: Number(env.GZ_LOGIN_LOCK_MAX ?? 10),
+    timezone: env.GZ_TIMEZONE ?? 'America/Sao_Paulo',
+    scheduleMinIntervalSec: Number(env.GZ_SCHEDULE_MIN_INTERVAL_SEC ?? 300),
+    scheduleTickMs: Number(env.GZ_SCHEDULE_TICK_MS ?? 20_000),
+    mailMaxBytes: Number(env.GZ_MAIL_MAX_BYTES ?? 20 * 1024 * 1024),
+    smtp: env.GZ_SMTP_HOST
+      ? {
+          host: env.GZ_SMTP_HOST,
+          port: Number(env.GZ_SMTP_PORT ?? 587),
+          secure: (env.GZ_SMTP_SECURE ?? 'false') === 'true',
+          user: env.GZ_SMTP_USER || undefined,
+          pass: env.GZ_SMTP_PASSWORD || undefined,
+          from: env.GZ_SMTP_FROM || `Gabarize Reports <${env.GZ_SMTP_USER || 'relatorios@localhost'}>`,
+          allowedDomains: list(env.GZ_SMTP_ALLOWED_DOMAINS),
+        }
+      : undefined,
     bootstrapAdmin:
       env.GZ_ADMIN_EMAIL || env.GZ_ADMIN_PASSWORD
         ? { email: env.GZ_ADMIN_EMAIL || 'admin@gabarize.local', password: env.GZ_ADMIN_PASSWORD || undefined }

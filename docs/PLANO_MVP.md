@@ -212,7 +212,7 @@ Objetivo: fechar as lacunas frente ao Jasper e reforçar o que nos diferencia (w
 | # | Marco | Estado |
 |---|---|---|
 | M8 | Parâmetros: lista vinda do banco, dependentes, seleção múltipla | **feito** |
-| M9 | Agendamento + entrega por e-mail | a fazer |
+| M9 | Agendamento + entrega por e-mail | **feito** |
 | M10 | Gráficos (barras, linhas, pizza) e tabela cruzada | a fazer |
 | M11 | Segurança por usuário (`$P{USUARIO}`) e SSO (OIDC/LDAP) | a fazer |
 | M12 | API com token e incorporação; comparar versões e aprovação; modelos prontos | a fazer |
@@ -225,3 +225,13 @@ Objetivo: fechar as lacunas frente ao Jasper e reforçar o que nos diferencia (w
 * **Segurança**: quem executa nunca recebe a SQL da lista (o catálogo só informa `lookup.dependsOn`). A SQL passa pelo mesmo `guardSql` (somente SELECT) ao salvar, só pode citar outros parâmetros declarados, e o designer testa listas do rascunho (`template` + `source` no corpo, só admin/designer).
 * **API**: `POST /reports/:id/lookup { parameter, params, template?, source? }` → `{ options: [{value,label}], truncated }`; `409 NEEDS_PARAMS` se faltar um parâmetro de que a lista depende.
 * **Interface**: componente único `ParamField` (tela de execução e pré-visualização): lista única, múltipla com filtro, Todos/Limpar e contador, sem opções, carregando e erro. No designer, aba Parâm.: "Várias opções", "Lista do banco" e "Testar lista".
+
+### M9 — Agendamento e e-mail
+
+* **Agendamento** (`schedules`, migração 006): relatório + recorrência (cron de 5 campos, fuso próprio) + parâmetros + formato (PDF/Excel) + destinatários, assunto e mensagem. Roda **sempre a versão publicada**, em nome de quem criou. Intervalo mínimo de 5 min (`GZ_SCHEDULE_MIN_INTERVAL_SEC`).
+* **Datas relativas** nos parâmetros de data: `@hoje`, `@ontem`, `@amanha`, `@inicio_semana`, `@inicio_mes`, `@fim_mes`, `@inicio_mes_anterior`, `@fim_mes_anterior`, `@inicio_ano`, `@hoje-N` / `@hoje+N`. Resolvidas no fuso do agendamento a cada disparo ("faturamento do mês anterior" funciona todo mês).
+* **Agendador** embutido na API: confere a cada 20 s; trava cada linha (`FOR UPDATE SKIP LOCKED`) e grava a próxima ocorrência **antes** de disparar (sem disparo duplicado com várias réplicas). Disparo perdido por parada do servidor roda uma vez se tiver até 6 h; mais antigo é pulado e registrado.
+* **Entrega**: ao terminar a execução, o worker envia o arquivo por SMTP (`nodemailer`). Resultado em `executions.delivery` e no status do agendamento (Enviado / Falhou + motivo). Falha na geração avisa o dono por e-mail. Anexo acima de `GZ_MAIL_MAX_BYTES` não é enviado.
+* **SMTP por variáveis** (ver `docs/INSTALACAO.md` §6.1) e `GZ_SMTP_ALLOWED_DOMAINS` para restringir os destinatários (validado ao salvar e na hora de enviar). Só admin/TI agendam; o admin envia e-mail de teste.
+* **API**: `GET /schedules/config`, `GET/POST /schedules`, `PUT/DELETE /schedules/:id`, `POST /schedules/:id/run` (enviar agora), `POST /schedules/preview` (próximos horários), `POST /schedules/test-email` (admin).
+* **Interface**: página Agendamentos (lista com próximo/último envio, pausar, enviar agora, editar, excluir) e formulário com recorrência amigável (todo dia, dias úteis, dias da semana, mensal com "último dia", cron), prévia dos próximos envios, filtros do relatório com datas relativas e lista de destinatários.

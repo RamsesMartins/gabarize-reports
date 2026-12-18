@@ -71,6 +71,22 @@ deploy/scripts/restore.sh /caminho/arquivo.dump      # pede confirmação; SUBST
 
 Parâmetros opcionais estão comentados em `deploy/.env.example` (limite de linhas, tempo de consulta, retenção de arquivos, limites de login).
 
+## 6.1 E-mail dos agendamentos
+
+O menu **Agendamentos** envia relatórios por e-mail numa recorrência (diário, dias úteis, dias da semana, mensal ou cron). Precisa de um servidor SMTP, configurado só por variáveis (`deploy/.env`):
+
+| Variável | Para quê |
+|---|---|
+| `GZ_SMTP_HOST` | servidor SMTP. **Sem ela nada é enviado** (a tela avisa) |
+| `GZ_SMTP_PORT` / `GZ_SMTP_SECURE` | 587 + `false` (STARTTLS) ou 465 + `true` (TLS direto) |
+| `GZ_SMTP_USER` / `GZ_SMTP_PASSWORD` | credenciais (opcionais em relays internos) |
+| `GZ_SMTP_FROM` | remetente, ex.: `"Gabarize Reports <relatorios@empresa.com.br>"` |
+| `GZ_SMTP_ALLOWED_DOMAINS` | **recomendado**: lista de domínios que podem receber (ex.: `empresa.com.br`). Impede enviar dados da empresa para fora |
+| `GZ_TIMEZONE` | fuso padrão (padrão `America/Sao_Paulo`) |
+| `GZ_MAIL_MAX_BYTES` | tamanho máximo do anexo (padrão 20 MB) |
+
+Depois de reiniciar, o administrador pode conferir o SMTP em **Agendamentos → Enviar e-mail de teste**. O agendador roda dentro do processo da API (com o worker embutido). Com várias réplicas, cada disparo acontece uma única vez.
+
 ## 7. Capacidade medida
 
 Teste `deploy/loadtest/load.mjs` (300 usuários simultâneos: login → catálogo → PDF de ~190 linhas, MySQL externo, 1 container de 8 GB):

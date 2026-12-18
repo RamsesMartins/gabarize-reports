@@ -14,7 +14,8 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const LIST_COLUMNS = `e.id, e.report_id AS "reportId", e.report_name AS "reportName", e.version, e.format, e.status,
   e.row_count AS "rowCount", e.bytes, e.error, e.error_code AS "errorCode", e.params, u.name AS "userName",
   e.enqueued_at AS "enqueuedAt", e.started_at AS "startedAt", e.finished_at AS "finishedAt",
-  EXISTS (SELECT 1 FROM execution_files f WHERE f.execution_id = e.id) AS "fileAvailable"`;
+  EXISTS (SELECT 1 FROM execution_files f WHERE f.execution_id = e.id) AS "fileAvailable",
+  e.schedule_id IS NOT NULL AS scheduled, e.delivery, e.delivery_error AS "deliveryError"`;
 
 /**
  * Erros cujo texto é nosso. `QUERY`/`CONNECTION` trazem a mensagem do driver do banco (nome de tabela,

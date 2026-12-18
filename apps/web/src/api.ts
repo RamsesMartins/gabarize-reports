@@ -87,3 +87,14 @@ export function saveBlob(blob: Blob, filename: string) {
 }
 
 export const errorText = (e: unknown) => (e instanceof ApiError ? e.message : e instanceof Error ? e.message : String(e));
+
+export interface ScheduleRow {
+  id: string; reportId: string; reportName: string; name: string; cron: string; timezone: string;
+  params: Record<string, unknown>; format: 'pdf' | 'xlsx'; recipients: string[]; subject: string | null; message: string | null;
+  enabled: boolean; ownerId: string; ownerName: string; nextRunAt: string | null; lastRunAt: string | null;
+  lastStatus: 'running' | 'sent' | 'error' | 'canceled' | 'skipped' | null; lastError: string | null; reportPublished: boolean;
+}
+export interface ScheduleConfig {
+  smtpConfigured: boolean; allowedDomains: string[]; timezone: string; minIntervalMinutes: number;
+  relativeDates: { value: string; label: string }[];
+}

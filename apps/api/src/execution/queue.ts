@@ -2,6 +2,7 @@ import { PgBoss } from 'pg-boss';
 import type { Config } from '../config';
 import type { Db } from '../db';
 import { runExecution, type RunnerDeps } from './runner';
+import { deliverScheduled } from '../schedule/scheduler';
 
 export const QUEUE = 'execute-report';
 const MAX_TIER = 100;
@@ -50,7 +51,11 @@ export async function startWorker(deps: RunnerDeps, boss: PgBoss): Promise<void>
       pollingIntervalSeconds: 0.5,
     },
     async (jobs) => {
-      for (const job of jobs) await runExecution(deps, job.data.executionId);
+      for (const job of jobs) {
+        await runExecution(deps, job.data.executionId);
+        // execução agendada: manda o e-mail (um erro aqui nunca derruba o worker)
+        await deliverScheduled(deps, job.data.executionId).catch((e) => console.error('[entrega]', e));
+      }
     },
   );
 }

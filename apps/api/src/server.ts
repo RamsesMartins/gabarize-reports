@@ -4,6 +4,7 @@ import { bootstrapAdmin } from './bootstrap';
 import { loadConfig } from './config';
 import { Db } from './db';
 import { startBoss, startMaintenance, startWorker } from './execution/queue';
+import { startScheduler } from './schedule/scheduler';
 import { migrate } from './migrate';
 
 const config = loadConfig();
@@ -23,7 +24,8 @@ const boss = await startBoss(config);
 let stopMaintenance = () => {};
 if (config.embeddedWorker) {
   await startWorker({ config, db, manager }, boss);
-  stopMaintenance = startMaintenance(db, config);
+  const stopTimers = [startMaintenance(db, config), startScheduler({ config, db, boss })];
+  stopMaintenance = () => stopTimers.forEach((stop) => stop());
   console.log(`Worker embutido ativo (concorrência ${config.workerConcurrency})`);
 }
 
