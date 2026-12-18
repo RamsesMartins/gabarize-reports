@@ -43,6 +43,10 @@ Na primeira execução, `npm run dev` cria `apps/api/.env` com segredos aleatór
 
 `deploy/mysql-varejo` tem uma base de supermercado fictícia, útil para experimentar o designer.
 
+## Licença
+
+Apache License 2.0. Veja [LICENSE](LICENSE) e [NOTICE](NOTICE).
+
 ## Contribuindo
 
 Veja [CONTRIBUTING.md](CONTRIBUTING.md). Vulnerabilidades: [SECURITY.md](SECURITY.md).

@@ -28,5 +28,6 @@
     "./validate": "./src/validate.ts",
     "./chart": "./src/chart.ts",
     "./crosstab": "./src/crosstab.ts"
-  }
+  },
+  "license": "Apache-2.0"
 }
