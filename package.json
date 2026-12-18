@@ -8,6 +8,8 @@
     "apps/*"
   ],
   "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "dev:down": "docker compose -f deploy/docker-compose.dev.yml down",
     "test": "npm run test --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "demo": "npm run demo -w @gabarize/engine"
