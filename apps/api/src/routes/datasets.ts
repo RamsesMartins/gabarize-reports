@@ -1,9 +1,9 @@
-import { extractParamNames, prepareQuery, type ColumnInfo } from '@gabarize/datasources';
+import { extractParamNames } from '@gabarize/datasources';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { Deps } from '../app';
 import { idParams, notFound, parse } from '../http';
-import { toConnectionConfig } from './connections';
+import { sourceHelpers } from '../source';
 
 const Body = z.object({
   name: z.string().min(1).max(100),
@@ -20,38 +20,12 @@ const view = (r: any) => ({
 export function datasetRoutes(app: FastifyInstance, { db, config, manager, guard, audit }: Deps) {
   const designers = { preHandler: guard('admin', 'designer') };
 
-  const loadWithConnection = async (id: string) => {
-    const row = await db.one(
-      `SELECT d.*, c.dialect, c.host, c.port, c.database, c.username, c.password_enc, c.ssl, c.trust_cert, c.pool_max, c.max_concurrent
-       FROM datasets d JOIN connections c ON c.id = d.connection_id WHERE d.id = $1`,
-      [id],
-    );
-    if (!row) throw notFound('Dataset');
-    return { row, cfg: toConnectionConfig(row, config) };
-  };
-
-  /** Valida o SQL (somente leitura) e devolve os parâmetros `$P{}` que ele usa. */
-  const checkSql = async (sql: string, connectionId: string) => {
-    const conn = await db.one('SELECT dialect FROM connections WHERE id = $1', [connectionId]);
-    if (!conn) throw notFound('Conexão');
-    const names = extractParamNames(sql, conn.dialect);
-    prepareQuery(sql, conn.dialect, Object.fromEntries(names.map((n) => [n, null])));
-    return names;
-  };
-
-  /** Consulta as colunas no banco do cliente; falha de conexão não impede o cadastro. */
-  const describe = async (id: string, cfg: any, sql: string): Promise<ColumnInfo[] | undefined> => {
-    try {
-      return await manager.describe(id, cfg, { sql });
-    } catch {
-      return undefined;
-    }
-  };
+  const { loadWithConnection, checkSql, describe } = sourceHelpers({ db, config, manager });
 
   const withParams = (r: any) => ({ ...r, parameters: extractParamNames(r.sql, r.dialect ?? 'postgres') });
 
   app.get('/datasets', designers, async () =>
-    (await db.query('SELECT d.*, c.dialect FROM datasets d JOIN connections c ON c.id = d.connection_id ORDER BY d.name')).map((r) => view(withParams(r))),
+    (await db.query('SELECT d.*, c.dialect FROM datasets d JOIN connections c ON c.id = d.connection_id WHERE NOT d.embedded ORDER BY d.name')).map((r) => view(withParams(r))),
   );
 
   app.get('/datasets/:id', designers, async (req) => {

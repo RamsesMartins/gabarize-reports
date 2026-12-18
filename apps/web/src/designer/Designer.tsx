@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { api, ApiError, errorText, type ReportRow } from '../api';
+import { api, ApiError, errorText, type ReportRow, type ReportSource } from '../api';
 import { Icon } from '../components/Icon';
 import { useConfirm, useToast } from '../components/feedback';
 import { Canvas, DND_TYPE, type DndPayload } from './Canvas';
 import { DataPanel } from './DataPanel';
 import * as M from './model';
 import { PreviewModal } from './PreviewModal';
+import { SourceModal } from './SourceModal';
 import { Properties } from './Properties';
 import { isDirty, useDesigner } from './store';
 import { Modal } from './ui';
@@ -53,7 +54,32 @@ function Workspace({ reload }: { reload(version?: number): Promise<void> }) {
   const grid = useDesigner((s) => s.grid);
   const canUndo = useDesigner((s) => s.past.length > 0);
   const canRedo = useDesigner((s) => s.future.length > 0);
-  const [modal, setModal] = useState<null | 'preview' | 'versions' | 'save' | 'issues'>(null);
+  const [modal, setModal] = useState<null | 'preview' | 'versions' | 'save' | 'issues' | 'source'>(null);
+  const [hasSource, setHasSource] = useState(true);
+
+  // relatório sem consulta ainda: abre direto a definição da fonte de dados
+  useEffect(() => {
+    api.get<ReportSource>(`/reports/${meta.reportId}/source`).then((s) => {
+      setHasSource(!!s.sql.trim());
+      if (!s.sql.trim()) return setModal('source');
+      // a consulta foi salva mas o layout não chegou a ser (ex.: fechou a aba): traz campos e filtros da consulta
+      if (s.fields.length && useDesigner.getState().template.fields.length === 0) sourceApplied(s);
+    }).catch(() => {});
+  }, [meta.reportId]);
+
+  const sourceApplied = (src: ReportSource) => {
+    let result: ReturnType<typeof M.applySource> | undefined;
+    let laidOut = false;
+    useDesigner.getState().edit((t) => { result = M.applySource(t, src.fields, src.parameters); laidOut = M.autoLayout(t, Object.fromEntries(src.fields.map((f) => [f.name, f.dbType]))); });
+    setHasSource(!!src.sql.trim());
+    setModal(null);
+    const bits = [`${src.fields.length} campo(s)`];
+    if (laidOut) bits.push('colunas montadas');
+    if (result?.addedParams.length) bits.push(`filtro(s) criado(s): ${result.addedParams.join(', ')}`);
+    if (result?.removedFields.length) bits.push(`campos que saíram: ${result.removedFields.join(', ')}`);
+    say(`Consulta aplicada — ${bits.join(' · ')}. Salve para guardar o layout.`);
+    if (src.describeFailed) say('Não foi possível ler as colunas no banco agora; confira a conexão.', 'err');
+  };
   const [saveIssues, setSaveIssues] = useState<{ path: string; message: string }[]>([]);
   const [comment, setComment] = useState('');
   const [busy, setBusy] = useState(false);
@@ -160,17 +186,19 @@ function Workspace({ reload }: { reload(version?: number): Promise<void> }) {
         <button className={`issues-pill ${errors.length ? 'err' : warnings.length ? 'warn' : 'ok'}`} onClick={() => setModal('issues')} title="Problemas no relatório">
           <Icon name={errors.length ? 'xCircle' : warnings.length ? 'alert' : 'checkCircle'} size={14} />{errors.length ? `${errors.length} erro(s)` : warnings.length ? `${warnings.length} aviso(s)` : 'Sem problemas'}
         </button>
+        <button className={`btn ${hasSource ? '' : 'attention'}`} onClick={() => setModal('source')} title="Conexão e consulta SQL deste relatório"><Icon name="database" size={15} />Fonte de dados</button>
         <button className="btn" onClick={() => setModal('versions')}><Icon name="layers" size={15} />Versões</button>
         <button className="btn" onClick={() => setModal('preview')} disabled={errors.length > 0} title={errors.length ? 'Corrija os erros antes de visualizar' : ''}><Icon name="eye" size={15} />Pré-visualizar</button>
         <button className="btn primary" onClick={() => setModal('save')} disabled={!dirty && !!meta.latestVersion} title="Ctrl+S"><Icon name="save" size={15} />Salvar</button>
       </div>
 
       <div className="workspace">
-        <DataPanel />
+        <DataPanel onEditSource={() => setModal('source')} />
         <Canvas />
         <Properties />
       </div>
 
+      {modal === 'source' && <SourceModal reportId={meta.reportId} published={meta.publishedVersion} onClose={() => setModal(null)} onApplied={sourceApplied} />}
       {modal === 'preview' && <PreviewModal reportId={meta.reportId} template={template} onClose={() => setModal(null)} />}
       {modal === 'versions' && (
         <VersionsModal reportId={meta.reportId} published={meta.publishedVersion} dirty={dirty} onClose={() => setModal(null)}

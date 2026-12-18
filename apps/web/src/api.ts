@@ -55,6 +55,8 @@ export interface Dataset {
   fields: { name: string; type: 'string' | 'number' | 'date' | 'boolean'; dbType: string }[]; parameters: string[];
 }
 export interface ReportRow { id: string; name: string; description: string | null; datasetId: string; visibility: string; publishedVersion: number | null; latestVersion: number | null; updatedAt: string }
+export interface ReportSource { connectionId: string; sql: string; fields: Dataset['fields']; parameters: string[]; embedded: boolean; datasetName: string | null; sharedWith: number; describeFailed?: boolean }
+export interface SourcePreview { fields: Dataset['fields']; parameters: string[]; dialect: string; rows: Record<string, unknown>[]; truncated: boolean }
 export interface VersionRow { version: number; comment: string | null; createdAt: string; createdBy: string | null }
 
 export interface CatalogItem { id: string; name: string; description: string | null; version: number; parameters: import('./run/params').ParamDef[] }

@@ -309,6 +309,52 @@ export function addParameter(draft: Template): string {
   return name;
 }
 
+/** Palpite pelo nome: `inicio`, `fim`, `data_venda`, `dt_corte`... são datas. O TI ajusta no painel de parâmetros se errar. */
+const DATE_NAME = /^(inicio|fim|ini|data|dt)(_|$)|(_|^)(data|dt|inicio|fim)$/i;
+export const guessParamType = (name: string): 'date' | 'string' => (DATE_NAME.test(name) ? 'date' : 'string');
+
+/**
+ * Aplica ao template o resultado de uma consulta nova: os campos passam a ser os da consulta e cada `$P{x}` do SQL
+ * ganha um parâmetro (se ainda não existir). Nunca apaga parâmetros nem expressões do usuário. Devolve o que mudou.
+ */
+export function applySource(draft: Template, fields: { name: string; type: Template['fields'][number]['type'] }[], paramNames: string[]) {
+  const had = new Set(draft.fields.map((f) => f.name));
+  const now = new Set(fields.map((f) => f.name));
+  draft.fields = fields.filter((f) => isIdentifier(f.name)).map((f) => ({ name: f.name, type: f.type }));
+  const declared = new Set(draft.parameters.map((p) => p.name));
+  const addedParams = paramNames.filter((n) => !declared.has(n) && isIdentifier(n));
+  for (const n of addedParams) draft.parameters.push({ name: n, type: guessParamType(n), required: true });
+  return { addedParams, removedFields: [...had].filter((n) => !now.has(n)), addedFields: [...now].filter((n) => !had.has(n)) };
+}
+
+const isIntegerDb = (t?: string) => !!t && /^((tiny|small|medium|big)?int(eger)?[0-9]*|int[248]|(big|small)?serial)(\s|\(|$)/i.test(t.trim());
+
+/**
+ * Monta o cabeçalho de colunas e o detalhe com os campos (até 8), mas só se as duas bandas ainda estiverem vazias:
+ * nunca mexe num layout que a pessoa já desenhou. Devolve se aplicou.
+ */
+export function autoLayout(draft: Template, dbTypes: Record<string, string | undefined> = {}): boolean {
+  const empty = (b?: Band) => !b || b.elements.length === 0;
+  const cols = draft.fields.slice(0, 8);
+  if (!cols.length || !empty(draft.bands.columnHeader) || !empty(draft.bands.detail)) return false;
+  const total = contentWidth(draft);
+  const w = Math.floor((total / cols.length) * 100) / 100;
+  if (!draft.styles.th) draft.styles.th = { bold: true, background: '#1f2937', color: '#ffffff', padding: 4, valign: 'middle' };
+  draft.bands.columnHeader = {
+    height: 20,
+    elements: cols.map((f, i) => ({ type: 'text' as const, x: i * w, y: 0, width: w, height: 20, text: f.name, styleRef: 'th', ...(f.type === 'number' ? { style: { align: 'right' as const } } : {}) })),
+  } as Band;
+  draft.bands.detail = {
+    height: 16,
+    elements: cols.map((f, i) => ({
+      type: 'text' as const, x: i * w, y: 0, width: w, height: 16, stretch: true, text: `{{ F.${f.name} }}`,
+      ...(f.type === 'number' ? { format: isIntegerDb(dbTypes[f.name]) ? ('integer' as const) : ('number' as const), style: { align: 'right' as const } } : f.type === 'date' ? { format: 'date' as const } : {}),
+    })),
+  } as Band;
+  if (cols.length > 5 && draft.page.orientation === 'portrait') draft.page.orientation = 'landscape';
+  return true;
+}
+
 export function addVariable(draft: Template): string {
   const name = uniqueName('total', draft.variables.map((v) => v.name));
   draft.variables.push({ name, calculation: 'sum', expression: '', resetType: 'report' });

@@ -222,3 +222,39 @@ describe('renomear grupo', () => {
     expect(M.analyze(t).filter((i) => i.level === 'error')).toEqual([]);
   });
 });
+
+describe('applySource', () => {
+  it('troca os campos, declara os parâmetros novos e preserva os existentes', () => {
+    const d = M.loadTemplate({ schemaVersion: 1, name: 'r', parameters: [{ name: 'regiao', type: 'string', required: false }], fields: [{ name: 'a', type: 'string' }, { name: 'b', type: 'number' }] });
+    const r = M.applySource(d, [{ name: 'b', type: 'number' }, { name: 'c', type: 'date' }], ['regiao', 'data_inicio', 'fim']);
+    expect(d.fields.map((f) => f.name)).toEqual(['b', 'c']);
+    expect(d.parameters.map((p) => [p.name, p.type, p.required])).toEqual([['regiao', 'string', false], ['data_inicio', 'date', true], ['fim', 'date', true]]);
+    expect(r).toEqual({ addedParams: ['data_inicio', 'fim'], removedFields: ['a'], addedFields: ['c'] });
+  });
+  it('ignora colunas com nome que não é identificador (ex.: "count(*)")', () => {
+    const d = M.loadTemplate({ schemaVersion: 1, name: 'r' });
+    M.applySource(d, [{ name: 'count(*)', type: 'number' }, { name: 'ok', type: 'string' }], []);
+    expect(d.fields.map((f) => f.name)).toEqual(['ok']);
+  });
+});
+
+describe('autoLayout', () => {
+  const base = () => M.loadTemplate({ schemaVersion: 1, name: 'r', fields: [{ name: 'loja', type: 'string' }, { name: 'qtd', type: 'number' }, { name: 'dia', type: 'date' }] });
+  it('monta cabeçalho e detalhe quando ainda estão vazios', () => {
+    const d = base();
+    expect(M.autoLayout(d, { qtd: 'int' })).toBe(true);
+    expect(d.bands.columnHeader!.elements).toHaveLength(3);
+    const det = d.bands.detail!.elements as any[];
+    expect(det.map((e) => e.text)).toEqual(['{{ F.loja }}', '{{ F.qtd }}', '{{ F.dia }}']);
+    expect(det[1]).toMatchObject({ format: 'integer', style: { align: 'right' } });
+    expect(det[2].format).toBe('date');
+    const last = det[2]; expect(last.x + last.width).toBeLessThanOrEqual(M.contentWidth(d) + 0.01);
+  });
+  it('não mexe num layout já desenhado', () => {
+    const d = base();
+    M.autoLayout(d);
+    const before = JSON.stringify(d.bands);
+    expect(M.autoLayout(d)).toBe(false);
+    expect(JSON.stringify(d.bands)).toBe(before);
+  });
+});

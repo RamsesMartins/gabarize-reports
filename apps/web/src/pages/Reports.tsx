@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { api, errorText, type Dataset, type ReportRow } from '../api';
+import { api, errorText, type Connection, type Dataset, type ReportRow } from '../api';
 import { Icon } from '../components/Icon';
 import { Alert, EmptyState, PageHead, Skeleton, useConfirm, useToast } from '../components/feedback';
 import { AccessModal } from './AccessModal';
@@ -14,11 +14,15 @@ export function Reports() {
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState('');
   const [datasetId, setDatasetId] = useState('');
+  const [conns, setConns] = useState<Connection[]>([]);
+  const [connectionId, setConnectionId] = useState('');
+  const [useDataset, setUseDataset] = useState(false);
   const [error, setError] = useState('');
   const [access, setAccess] = useState<ReportRow | null>(null);
 
   const load = () => {
     api.get<ReportRow[]>('/reports').then(setRows).catch((e) => setError(errorText(e)));
+    api.get<Connection[]>('/connections').then((c) => { setConns(c); setConnectionId((cur) => cur || c[0]?.id || ''); }).catch(() => {});
     api.get<Dataset[]>('/datasets').then((d) => { setDatasets(d); setDatasetId((cur) => cur || d[0]?.id || ''); }).catch(() => {});
   };
   useEffect(load, []);
@@ -27,7 +31,7 @@ export function Reports() {
     e.preventDefault();
     setError('');
     try {
-      const r = await api.post<ReportRow>('/reports', { name, datasetId });
+      const r = await api.post<ReportRow>('/reports', useDataset ? { name, datasetId } : { name, source: { connectionId } });
       nav(`/designer/${r.id}`);
     } catch (err) { setError(errorText(err)); }
   };
@@ -40,26 +44,38 @@ export function Reports() {
   return (
     <>
       <PageHead title="Designer" subtitle="Crie e publique os relatórios que as demais áreas vão executar.">
-        <button className="btn primary" onClick={() => setCreating(true)} disabled={!datasets.length}><Icon name="plus" size={16} />Novo relatório</button>
+        <button className="btn primary" onClick={() => setCreating(true)} disabled={!conns.length && !datasets.length}><Icon name="plus" size={16} />Novo relatório</button>
       </PageHead>
       {error && <Alert>{error}</Alert>}
-      {!datasets.length && rows && (
-        <Alert kind="info">Para criar um relatório, cadastre antes uma <Link to="/connections">conexão</Link> e um <Link to="/datasets">dataset</Link>.</Alert>
+      {!conns.length && rows && (
+        <Alert kind="info">Para criar um relatório, cadastre antes uma <Link to="/connections">conexão</Link> com o banco de dados. A consulta SQL você escreve dentro do designer.</Alert>
       )}
       {creating && (
         <form className="card form-inline" onSubmit={create}>
           <label>Nome do relatório<input value={name} onChange={(e) => setName(e.target.value)} required autoFocus placeholder="Ex.: Vendas por loja" /></label>
-          <label>Dataset (fonte dos dados)
-            <select value={datasetId} onChange={(e) => setDatasetId(e.target.value)}>
-              {datasets.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-            </select>
-          </label>
+          {useDataset ? (
+            <label>Dataset (consulta já cadastrada)
+              <select value={datasetId} onChange={(e) => setDatasetId(e.target.value)} required>
+                {datasets.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+              </select>
+            </label>
+          ) : (
+            <label>Conexão (banco de dados)
+              <select value={connectionId} onChange={(e) => setConnectionId(e.target.value)} required>
+                {conns.map((c) => <option key={c.id} value={c.id}>{c.name} — {c.dialect}</option>)}
+              </select>
+            </label>
+          )}
           <button className="btn primary">Criar e abrir no designer</button>
           <button type="button" className="btn ghost" onClick={() => setCreating(false)}>Cancelar</button>
+          <p className="field-hint" style={{ flexBasis: '100%', margin: 0 }}>
+            {useDataset ? 'O relatório usará a consulta compartilhada do dataset. ' : 'Você escreve a consulta SQL dentro do designer, na próxima tela. '}
+            {datasets.length > 0 && <button type="button" className="linklike" onClick={() => setUseDataset(!useDataset)}>{useDataset ? 'Prefiro escolher uma conexão e escrever a consulta' : 'Usar um dataset já cadastrado'}</button>}
+          </p>
         </form>
       )}
       {rows?.length === 0 ? (
-        <div className="card"><EmptyState icon="designer" title="Nenhum relatório ainda" action={datasets.length ? <button className="btn primary" onClick={() => setCreating(true)}><Icon name="plus" size={16} />Criar o primeiro relatório</button> : undefined}>Um relatório combina um dataset com um layout de bandas, que você desenha no designer.</EmptyState></div>
+        <div className="card"><EmptyState icon="designer" title="Nenhum relatório ainda" action={conns.length ? <button className="btn primary" onClick={() => setCreating(true)}><Icon name="plus" size={16} />Criar o primeiro relatório</button> : undefined}>Um relatório combina uma consulta SQL com um layout de bandas. Você define os dois no designer.</EmptyState></div>
       ) : (
       <div className="card table-card table-scroll">
         {!rows ? <Skeleton rows={4} cols={5} /> : (
@@ -69,7 +85,7 @@ export function Reports() {
             {rows.map((r) => (
               <tr key={r.id}>
                 <td><Link to={`/designer/${r.id}`}><b>{r.name}</b></Link></td>
-                <td>{datasets.find((d) => d.id === r.datasetId)?.name ?? '—'}</td>
+                <td>{datasets.find((d) => d.id === r.datasetId)?.name ?? <span className="muted">Consulta própria</span>}</td>
                 <td>{r.latestVersion ?? '—'}</td>
                 <td>{r.publishedVersion ? <span className="badge ok">v{r.publishedVersion}</span> : <span className="badge">rascunho</span>}</td>
                 <td className="small">{r.visibility === 'all_users' ? 'Todos' : 'Restrito'}</td>

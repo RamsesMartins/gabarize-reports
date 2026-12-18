@@ -12,14 +12,14 @@ type Tab = 'fields' | 'params' | 'vars' | 'groups' | 'styles';
 const TYPE_ICON: Record<string, string> = { string: 'Aa', number: '#', date: '📅', boolean: '☑' };
 const ID_HINT = 'Use letras, números e _ (não começar por número)';
 
-export function DataPanel() {
+export function DataPanel({ onEditSource }: { onEditSource(): void }) {
   const [tab, setTab] = useState<Tab>('fields');
   const tabs: [Tab, string][] = [['fields', 'Campos'], ['params', 'Parâm.'], ['vars', 'Variáv.'], ['groups', 'Grupos'], ['styles', 'Estilos']];
   return (
     <aside className="side left">
       <div className="tabs">{tabs.map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div>
       <div className="side-body">
-        {tab === 'fields' && <Fields />}
+        {tab === 'fields' && <Fields onEditSource={onEditSource} />}
         {tab === 'params' && <Params />}
         {tab === 'vars' && <Vars />}
         {tab === 'groups' && <Groups />}
@@ -29,7 +29,7 @@ export function DataPanel() {
   );
 }
 
-function Fields() {
+function Fields({ onEditSource }: { onEditSource(): void }) {
   const t = useDesigner((s) => s.template);
   const drag = (p: DndPayload) => (e: React.DragEvent) => { e.dataTransfer.setData(DND_TYPE, JSON.stringify(p)); e.dataTransfer.effectAllowed = 'copy'; };
   const addTo = (field: { name: string; type: string }) => {
@@ -41,14 +41,14 @@ function Fields() {
   };
   return (
     <>
-      <p className="hint">Arraste um campo para uma banda, ou clique para inserir na banda selecionada.</p>
+      <p className="hint">Arraste um campo para uma banda, ou clique para inserir na banda selecionada. <button className="linklike" onClick={onEditSource}>Editar consulta</button></p>
       <div className="list">
         {t.fields.map((f) => (
           <div key={f.name} className="item field" draggable onDragStart={drag({ kind: 'field', field: f })} onClick={() => addTo(f)} title={`F.${f.name}`}>
             <span className="ico">{TYPE_ICON[f.type]}</span><span className="grow">{f.name}</span><span className="muted small">{f.type}</span>
           </div>
         ))}
-        {!t.fields.length && <p className="muted small">O dataset ainda não tem campos descobertos.</p>}
+        {!t.fields.length && <div className="hint-box"><p className="muted small">Este relatório ainda não tem campos. Defina a conexão e a consulta SQL para listá-los aqui.</p><button className="btn small primary" onClick={onEditSource}>Definir fonte de dados</button></div>}
       </div>
       <h4>Parâmetros</h4>
       <div className="list">
