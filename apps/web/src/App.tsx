@@ -26,7 +26,7 @@ function Shell() {
   return (
     <div className="shell">
       <header className="topbar">
-        <div className="brand"><span className="logo">G</span> Gabarize</div>
+        <div className="brand"><img src="/logo-mark.png" alt="" className="brand-mark" width="30" height="30" /> Gabarize</div>
         <nav aria-label="Principal">
           <Nav to="/" end icon="catalog">Relatórios</Nav>
           <Nav to="/executions" icon="history">{tech ? 'Execuções' : 'Minhas execuções'}</Nav>

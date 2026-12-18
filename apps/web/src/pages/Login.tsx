@@ -24,7 +24,7 @@ export function Login() {
   return (
     <div className="login">
       <form className="card login-card" onSubmit={submit}>
-        <div className="brand big"><span className="logo">G</span><span>Gabarize Reports</span></div>
+        <img src="/logo.png" alt="Gabarize Reports" className="login-logo" width="900" height="263" />
         <p className="muted center-text" style={{ margin: 0 }}>Entre para consultar e gerar seus relatórios.</p>
         <label>E-mail<input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username" placeholder="nome@empresa.com.br" autoFocus required /></label>
         <label>Senha

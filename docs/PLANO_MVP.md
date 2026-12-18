@@ -199,3 +199,8 @@ O SQL Server é amd64: em Apple Silicon roda emulado (mais lento).
 * Por baixo, a consulta própria usa um dataset `embedded` (não aparece em Datasets e é apagado com o relatório), que serve de alternativa e para a integridade de chaves.
 * API: `POST /reports` (`source` opcional), `POST /reports/:id/versions` (`source` opcional, validado como SELECT seguro), `GET /reports/:id/versions/:n` devolve `source`, `POST /reports/:id/preview` aceita `source` do rascunho, `POST /source/preview` testa conexão + SQL sem salvar. A publicação confere os `$P{}` da consulta **da versão**. Uma conexão usada pela consulta de alguma versão não pode ser excluída (409 `IN_USE`).
 * Ao aplicar: campos do template passam a ser os da consulta, cada `$P{x}` vira um filtro e, se cabeçalho e detalhe estão vazios, as colunas são montadas. Nunca apaga layout já desenhado nem filtros existentes.
+
+## 15. Identidade visual
+
+* Logo oficial em `docs/brand/logo-original.png` (fundo branco). Em `apps/web/public/` ficam as versões derivadas, com fundo transparente: `logo.png` (completa, login), `logo-mark.png` (só o ícone, barra superior), `favicon.png` e `apple-touch-icon.png`.
+* Para refazer os recortes: converter o branco em transparência ("cor para alfa"), recortar a logo completa e o ícone (467×467 com margem) e redimensionar para 900, 256, 64 e 180 px de largura.

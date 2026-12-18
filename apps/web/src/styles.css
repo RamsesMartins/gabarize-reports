@@ -141,3 +141,6 @@ label.has-error input, label.has-error select { border-color: var(--err); backgr
 .dialog-actions { display: flex; gap: 10px; width: 100%; margin-top: 10px; } .dialog-actions .btn { flex: 1; padding: 9px; }
 .faint { color: var(--faint); } .ok-text { color: var(--ok); }
 .linklike { border: 0; background: none; padding: 0; font: inherit; color: var(--brand); cursor: pointer; } .linklike:hover { text-decoration: underline; }
+
+.brand-mark { width: 30px; height: 30px; object-fit: contain; }
+.login-logo { display: block; width: 290px; max-width: 85%; height: auto; margin: 4px auto 2px; }
