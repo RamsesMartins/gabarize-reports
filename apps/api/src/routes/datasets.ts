@@ -2,7 +2,7 @@ import { extractParamNames } from '@gabarize/datasources';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { Deps } from '../app';
-import { idParams, notFound, parse } from '../http';
+import { idParams, parse } from '../http';
 import { sourceHelpers } from '../source';
 
 const Body = z.object({

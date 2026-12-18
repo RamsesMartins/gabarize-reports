@@ -218,7 +218,7 @@ export function reportRoutes(app: FastifyInstance, { db, config, manager, guard,
   app.post('/reports/:id/publish', designers, async (req) => {
     const { id } = parse(idParams, req.params);
     const { version } = parse(z.object({ version: z.number().int().min(1) }), req.body);
-    const report = await load(id);
+    await load(id); // 404 se não existir
     // valida a consulta DA VERSÃO que vai ser publicada
     const v = await db.one(
       `SELECT v.template, COALESCE(v.source->>'sql', d.sql) AS sql, c.dialect
