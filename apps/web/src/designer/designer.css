@@ -98,3 +98,7 @@
 .lookup-res { font-size: 12px; background: var(--ok-soft, #e9f8ee); border-radius: 8px; padding: 6px 9px; }
 .preview-bar .pv-field { display: grid; gap: 4px; min-width: 150px; max-width: 280px; } .preview-bar .pv-field.wide { min-width: 240px; } .preview-bar .pv-field > label { font-size: 12px; color: var(--muted); }
 .preview-bar .multi-list { max-height: 120px; }
+
+.el-crosstab { background: #fff; border: 1px dashed #9ca3af; overflow: hidden; } .xt-sample { padding: 2px; pointer-events: none; } .xt-sample table { border-collapse: collapse; width: 100%; font-size: inherit; }
+.xt-sample th { background: #1f2937; color: #fff; text-align: right; padding: 1px 4px; font-weight: 600; } .xt-sample th:first-child, .xt-sample td:first-child { text-align: left; }
+.xt-sample td { text-align: right; padding: 1px 4px; border-bottom: 1px solid #e5e7eb; } .xt-sample em { display: block; color: #9ca3af; font-size: .8em; padding: 2px 4px; }

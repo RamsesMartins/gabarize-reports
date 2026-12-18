@@ -1,5 +1,7 @@
 export * from './schema';
 export * from './model';
+export { CrosstabCollector, crosstabBands, type CrosstabData } from './crosstab';
+export { layoutChart, ChartCollector, PALETTE, type ChartData, type ChartSpec, type Prim } from './chart';
 export * from './expression';
 export * from './measure';
 export * from './params';

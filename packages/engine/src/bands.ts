@@ -5,6 +5,7 @@ import {
   parseInterpolation,
   type Scope,
 } from './expression';
+import { emptyChart } from './chart';
 import { lineHeight, wrapText, type TextMeasurer } from './measure';
 import type { BandInstance, BandKind, Item, ResolvedStyle } from './model';
 import type { Band, Style, Template } from './schema';
@@ -90,6 +91,13 @@ export function evaluateBand(
           color: el.color,
           strokeWidth: el.strokeWidth,
         });
+        break;
+      case 'chart':
+        items.push({
+          kind: 'chart', x: el.x, y: el.y, width: el.width, height: el.height,
+          spec: { chartType: el.chartType, title: el.title, showValues: el.showValues, legend: el.legend, decimals: el.decimals },
+          data: emptyChart(), source: el,
+        } as Item);
         break;
       case 'image': {
         const { text } = evalInterpolation(parseInterpolation(el.src), scope);

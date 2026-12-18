@@ -68,6 +68,20 @@ export async function renderXlsx(report: GeneratedReport, sheetName = 'Relatóri
     if (b.kind === 'columnHeader') row.font = { bold: true };
   }
 
+  // gráficos: a planilha não desenha gráficos, então entram como tabela de dados (categoria × série)
+  const charts = ordered.flatMap((b) => b.items.filter((i): i is Extract<Item, { kind: 'chart' }> => i.kind === 'chart'));
+  for (const ch of charts) {
+    ws.addRow([]);
+    const t = ws.addRow([ch.spec.title ?? 'Gráfico']);
+    t.font = { bold: true };
+    const head = ws.addRow(['Categoria', ...ch.data.series.map((s) => s.name)]);
+    head.font = { bold: true };
+    ch.data.categories.forEach((c, i) => {
+      const r = ws.addRow([c, ...ch.data.series.map((s) => s.values[i] ?? null)]);
+      r.eachCell((cell, col) => { if (col > 1) cell.numFmt = ch.spec.decimals ? `#,##0.${'0'.repeat(ch.spec.decimals)}` : '#,##0.##'; });
+    });
+  }
+
   const out = await wb.xlsx.writeBuffer();
   return Buffer.from(out as ArrayBuffer);
 }

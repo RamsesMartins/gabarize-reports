@@ -68,11 +68,57 @@ export const ImageElementSchema = z.object({
   src: z.string(),
 });
 
+export const ChartElementSchema = z.object({
+  type: z.literal('chart'),
+  ...Box,
+  chartType: z.enum(['bar', 'hbar', 'line', 'pie']).default('bar'),
+  title: z.string().max(200).optional(),
+  /** Expressão que dá o nome de cada categoria (ex.: `F.loja`). */
+  category: z.string().min(1),
+  /** Expressão numérica agregada por categoria. Sem ela, conta linhas. */
+  value: z.string().optional(),
+  aggregate: z.enum(['sum', 'count', 'avg', 'min', 'max']).default('sum'),
+  /** Segunda dimensão: uma série por valor (barras agrupadas / várias linhas). */
+  series: z.string().optional(),
+  sort: z.enum(['none', 'asc', 'desc']).default('none'),
+  /** Máximo de categorias; o excedente de soma/contagem vira "Outros". */
+  limit: z.number().int().min(1).max(100).default(12),
+  showValues: z.boolean().default(false),
+  legend: z.boolean().default(true),
+  decimals: z.number().int().min(0).max(6).default(0),
+});
+export type ChartElement = z.infer<typeof ChartElementSchema>;
+
+export const CrosstabElementSchema = z.object({
+  type: z.literal('crosstab'),
+  ...Box,
+  /** Expressão que dá o nome de cada linha da tabela. */
+  rowField: z.string().min(1),
+  /** Expressão cujos valores viram as colunas. */
+  columnField: z.string().min(1),
+  value: z.string().optional(),
+  aggregate: z.enum(['sum', 'count', 'avg', 'min', 'max']).default('sum'),
+  sortRows: z.enum(['none', 'asc', 'desc']).default('none'),
+  rowLimit: z.number().int().min(1).max(500).default(100),
+  /** Máximo de colunas; ficam as de maior total. */
+  columnLimit: z.number().int().min(1).max(20).default(8),
+  showTotals: z.boolean().default(true),
+  decimals: z.number().int().min(0).max(6).default(0),
+  /** Título da primeira coluna (ex.: "Loja"). */
+  rowLabel: z.string().max(60).optional(),
+  rowLabelWidth: z.number().positive().optional(),
+  rowHeight: z.number().min(10).max(60).default(16),
+  fontSize: z.number().min(6).max(16).default(9),
+});
+export type CrosstabElement = z.infer<typeof CrosstabElementSchema>;
+
 export const ElementSchema = z.discriminatedUnion('type', [
   TextElementSchema,
   RectElementSchema,
   LineElementSchema,
   ImageElementSchema,
+  ChartElementSchema,
+  CrosstabElementSchema,
 ]);
 export type Element = z.infer<typeof ElementSchema>;
 export type TextElement = z.infer<typeof TextElementSchema>;

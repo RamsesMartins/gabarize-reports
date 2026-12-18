@@ -30,6 +30,20 @@ export function validateTemplate(input: unknown): { template?: Template; issues:
       check(`${path}.elements.${i}.printWhen`, el.printWhen);
       if (el.type === 'text') check(`${path}.elements.${i}.text`, el.text, true);
       if (el.type === 'image') check(`${path}.elements.${i}.src`, el.src, true);
+      if (el.type === 'crosstab') {
+        check(`${path}.elements.${i}.rowField`, el.rowField);
+        check(`${path}.elements.${i}.columnField`, el.columnField);
+        check(`${path}.elements.${i}.value`, el.value);
+        if (path !== 'bands.summary') issues.push({ path: `${path}.elements.${i}`, message: 'a tabela cruzada só pode ficar no resumo' });
+      }
+      if (el.type === 'chart') {
+        check(`${path}.elements.${i}.category`, el.category);
+        check(`${path}.elements.${i}.value`, el.value);
+        check(`${path}.elements.${i}.series`, el.series);
+        if (path !== 'bands.title' && path !== 'bands.summary') {
+          issues.push({ path: `${path}.elements.${i}`, message: 'gráfico só pode ficar no título ou no resumo' });
+        }
+      }
     });
 
   for (const [k, band] of Object.entries(t.bands)) checkBand(`bands.${k}`, band);

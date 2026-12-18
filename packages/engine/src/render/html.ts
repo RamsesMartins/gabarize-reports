@@ -1,3 +1,4 @@
+import { layoutChart, type Prim } from '../chart';
 import { lineHeight } from '../measure';
 import type { Item, LayoutDocument } from '../model';
 
@@ -6,6 +7,18 @@ const esc = (s: string) =>
 
 const safeColor = (c?: string) => (c && /^#[0-9a-fA-F]{3,8}$|^[a-zA-Z]+$/.test(c) ? c : undefined);
 const safeImage = (s: string) => /^data:image\/(png|jpe?g);base64,[A-Za-z0-9+/=]+$/.test(s);
+
+const n2 = (v: number) => Math.round(v * 100) / 100;
+function primSvg(p: Prim): string {
+  switch (p.t) {
+    case 'rect': return `<rect x="${n2(p.x)}" y="${n2(p.y)}" width="${n2(p.w)}" height="${n2(p.h)}" fill="${safeColor(p.fill) ?? '#000'}"/>`;
+    case 'line': return `<line x1="${n2(p.x1)}" y1="${n2(p.y1)}" x2="${n2(p.x2)}" y2="${n2(p.y2)}" stroke="${safeColor(p.stroke) ?? '#000'}" stroke-width="${p.sw}"/>`;
+    case 'poly': return `<polyline points="${p.pts.map(([x, y]) => `${n2(x)},${n2(y)}`).join(' ')}" fill="none" stroke="${safeColor(p.stroke) ?? '#000'}" stroke-width="${p.sw}" stroke-linejoin="round"/>`;
+    case 'circle': return `<circle cx="${n2(p.cx)}" cy="${n2(p.cy)}" r="${p.r}" fill="${safeColor(p.fill) ?? '#000'}"/>`;
+    case 'path': return `<path d="${p.d.replace(/[^MLAZ0-9 .\-]/g, '')}" fill="${safeColor(p.fill) ?? '#000'}"/>`;
+    case 'text': return `<text x="${n2(p.x)}" y="${n2(p.y)}" font-size="${p.size}" text-anchor="${p.anchor}" dominant-baseline="middle" fill="${safeColor(p.color) ?? '#000'}"${p.bold ? ' font-weight="bold"' : ''}>${esc(p.s)}</text>`;
+  }
+}
 
 function itemHtml(it: Item): string {
   const pos = `left:${it.x}pt;top:${it.y}pt;width:${it.width}pt;height:${it.height}pt;`;
@@ -31,6 +44,11 @@ function itemHtml(it: Item): string {
       return (
         `<svg class="g-item" style="${pos}overflow:visible" viewBox="0 0 ${it.width} ${it.height}">` +
         `<line x1="0" y1="0" x2="${it.width}" y2="${it.height}" stroke="${safeColor(it.color) ?? '#000'}" stroke-width="${it.strokeWidth}"/></svg>`
+      );
+    case 'chart':
+      return (
+        `<svg class="g-item" style="left:${it.x}pt;top:${it.y}pt;width:${it.width}pt;height:${it.height}pt" viewBox="0 0 ${it.width} ${it.height}" font-family="Helvetica,Arial,sans-serif" role="img" aria-label="${esc(it.spec.title ?? 'Gráfico')}">` +
+        layoutChart(it.spec, it.data, it.width, it.height).map(primSvg).join('') + `</svg>`
       );
     case 'image':
       return safeImage(it.src) ? `<img class="g-item" style="${pos}" src="${it.src}" alt="">` : '';

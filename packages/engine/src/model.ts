@@ -1,3 +1,5 @@
+import type { ChartData, ChartSpec } from './chart';
+
 /** Modelo intermediário: tudo já resolvido (expressões avaliadas, texto quebrado). */
 
 export interface ResolvedStyle {
@@ -24,7 +26,9 @@ export type Item =
   | (Box & { kind: 'text'; lines: string[]; raw: unknown; format?: 'number' | 'integer' | 'currency' | 'date'; decimals?: number; style: ResolvedStyle })
   | (Box & { kind: 'rect'; style: ResolvedStyle })
   | (Box & { kind: 'line'; color: string; strokeWidth: number })
-  | (Box & { kind: 'image'; src: string });
+  | (Box & { kind: 'image'; src: string })
+  /** `data` é preenchido quando todas as linhas já passaram (por isso pode estar no título). */
+  | (Box & { kind: 'chart'; spec: ChartSpec; data: ChartData });
 
 export type BandKind =
   | 'title'

@@ -213,7 +213,7 @@ Objetivo: fechar as lacunas frente ao Jasper e reforçar o que nos diferencia (w
 |---|---|---|
 | M8 | Parâmetros: lista vinda do banco, dependentes, seleção múltipla | **feito** |
 | M9 | Agendamento + entrega por e-mail | **feito** |
-| M10 | Gráficos (barras, linhas, pizza) e tabela cruzada | a fazer |
+| M10 | Gráficos (barras, linhas, pizza) e tabela cruzada | **feito** |
 | M11 | Segurança por usuário (`$P{USUARIO}`) e SSO (OIDC/LDAP) | a fazer |
 | M12 | API com token e incorporação; comparar versões e aprovação; modelos prontos | a fazer |
 
@@ -235,3 +235,11 @@ Objetivo: fechar as lacunas frente ao Jasper e reforçar o que nos diferencia (w
 * **SMTP por variáveis** (ver `docs/INSTALACAO.md` §6.1) e `GZ_SMTP_ALLOWED_DOMAINS` para restringir os destinatários (validado ao salvar e na hora de enviar). Só admin/TI agendam; o admin envia e-mail de teste.
 * **API**: `GET /schedules/config`, `GET/POST /schedules`, `PUT/DELETE /schedules/:id`, `POST /schedules/:id/run` (enviar agora), `POST /schedules/preview` (próximos horários), `POST /schedules/test-email` (admin).
 * **Interface**: página Agendamentos (lista com próximo/último envio, pausar, enviar agora, editar, excluir) e formulário com recorrência amigável (todo dia, dias úteis, dias da semana, mensal com "último dia", cron), prévia dos próximos envios, filtros do relatório com datas relativas e lista de destinatários.
+
+### M10 — Gráficos e tabela cruzada
+
+* **Gráfico** (`chart`): barras, barras horizontais, linhas e pizza. Campos: `category` (expressão), `value` (expressão; vazio = contar linhas), `aggregate` (soma, contagem, média, mín., máx.), `series` (segunda dimensão: barras agrupadas / várias linhas), `sort`, `limit` (o excedente de soma/contagem vira "Outros"), `showValues`, `legend`, `decimals`, `title`.
+* **Como funciona**: o gráfico acumula os dados enquanto as linhas passam (`ChartCollector`) e recebe o resultado no fim; por isso pode ficar no **Título** ou no **Resumo** (validado ao salvar). Uma única função de geometria (`layoutChart`) gera as primitivas (retângulos, linhas, polilinhas, fatias, textos) e é desenhada em **PDF** (vetorial), **HTML** (SVG) e no canvas do designer (com dados de exemplo). No **Excel** o gráfico sai como **tabela de dados** (categoria × série), pois a planilha gerada não desenha gráficos. Rótulos do eixo omitem o prefixo comum das categorias ("Gabarize …") para caberem.
+* **Tabela cruzada** (`crosstab`, só no **Resumo**): `rowField`, `columnField`, `value`, `aggregate`, totais por linha/coluna/geral, `sortRows`, `rowLimit` (até 500), `columnLimit` (até 20; ficam as colunas de maior total), `decimals`, `rowLabel`, `rowHeight`, `fontSize`. É expandida em bandas comuns (cabeçalho, uma por linha, totais), então **quebra de página sozinha** e no **Excel cada valor é uma célula numérica**. Elementos do resumo acima dela (menor `y`) saem antes; os abaixo, depois.
+* **Designer**: ferramentas "Gráfico" e "Tabela cruzada" (criam/usam a banda Resumo e preenchem campos sugeridos), propriedades de cada um e o desenho no canvas.
+* **Limites conhecidos**: o cabeçalho da tabela cruzada não se repete nas páginas seguintes; nomes de coluna longos são cortados com "…"; gráficos não têm eixo secundário, empilhamento nem rótulos girados.

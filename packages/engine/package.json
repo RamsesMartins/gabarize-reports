@@ -25,6 +25,8 @@
     ".": "./src/index.ts",
     "./schema": "./src/schema.ts",
     "./expression": "./src/expression.ts",
-    "./validate": "./src/validate.ts"
+    "./validate": "./src/validate.ts",
+    "./chart": "./src/chart.ts",
+    "./crosstab": "./src/crosstab.ts"
   }
 }

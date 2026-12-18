@@ -1,5 +1,6 @@
 import { Fragment, useRef, type CSSProperties, type DragEvent, type PointerEvent as RPE } from 'react';
 import { useConfirm } from '../components/feedback';
+import { layoutChart } from '@gabarize/engine/chart';
 import * as M from './model';
 import type { BandKey, Element, Template, TextEl } from './model';
 import { useDesigner } from './store';
@@ -27,6 +28,31 @@ function Tokens({ text }: { text: string }) {
 }
 
 const HANDLES: M.Handle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
+
+const SAMPLE = {
+  categories: ['A', 'B', 'C', 'D', 'E'],
+  series: [{ name: 'Série 1', values: [42, 65, 31, 80, 54] }, { name: 'Série 2', values: [30, 48, 52, 60, 38] }],
+};
+/** Desenho de exemplo (o designer não tem os dados): mostra tipo, título, legenda e proporções. */
+function ChartSample({ el }: { el: Extract<Element, { type: 'chart' }> }) {
+  const data = { categories: SAMPLE.categories, series: el.series ? SAMPLE.series : SAMPLE.series.slice(0, 1) };
+  const prims = layoutChart({ chartType: el.chartType, title: el.title, showValues: el.showValues, legend: el.legend, decimals: el.decimals }, data, el.width, el.height);
+  return (
+    <svg width="100%" height="100%" viewBox={`0 0 ${el.width} ${el.height}`} preserveAspectRatio="none" fontFamily="Helvetica,Arial,sans-serif" style={{ pointerEvents: 'none' }} aria-hidden>
+      {prims.map((p, i) => {
+        switch (p.t) {
+          case 'rect': return <rect key={i} x={p.x} y={p.y} width={p.w} height={p.h} fill={p.fill} />;
+          case 'line': return <line key={i} x1={p.x1} y1={p.y1} x2={p.x2} y2={p.y2} stroke={p.stroke} strokeWidth={p.sw} />;
+          case 'poly': return <polyline key={i} points={p.pts.map(([x, y]) => `${x},${y}`).join(' ')} fill="none" stroke={p.stroke} strokeWidth={p.sw} />;
+          case 'circle': return <circle key={i} cx={p.cx} cy={p.cy} r={p.r} fill={p.fill} />;
+          case 'path': return <path key={i} d={p.d} fill={p.fill} />;
+          case 'text': return <text key={i} x={p.x} y={p.y} fontSize={p.size} textAnchor={p.anchor} dominantBaseline="middle" fill={p.color} fontWeight={p.bold ? 700 : 400}>{p.s}</text>;
+        }
+      })}
+      <text x={el.width - 4} y={el.height - 4} fontSize={7} textAnchor="end" fill="#9ca3af">exemplo</text>
+    </svg>
+  );
+}
 
 function ElementView({ el, bandKey }: { el: Element; bandKey: BandKey }) {
   const t = useDesigner((s) => s.template);
@@ -84,6 +110,21 @@ function ElementView({ el, bandKey }: { el: Element; bandKey: BandKey }) {
       <svg width="100%" height="100%" preserveAspectRatio="none">
         <line x1="0" y1={el.height === 0 ? '50%' : 0} x2="100%" y2={el.height === 0 ? '50%' : '100%'} stroke={el.color} strokeWidth={Math.max(1, el.strokeWidth * zoom)} />
       </svg>
+    );
+  } else if (el.type === 'chart') {
+    inner = <ChartSample el={el} />;
+  } else if (el.type === 'crosstab') {
+    inner = (
+      <div className="xt-sample" style={{ fontSize: Math.max(7, el.fontSize * zoom) }} aria-hidden>
+        <table>
+          <thead><tr><th>{el.rowLabel ?? ''}</th><th>Col. 1</th><th>Col. 2</th>{el.showTotals && <th>Total</th>}</tr></thead>
+          <tbody>
+            <tr><td>Linha A</td><td>10</td><td>20</td>{el.showTotals && <td>30</td>}</tr>
+            <tr><td>Linha B</td><td>15</td><td>5</td>{el.showTotals && <td>20</td>}</tr>
+          </tbody>
+        </table>
+        <em>Tabela cruzada · cresce com os dados</em>
+      </div>
     );
   } else {
     inner = <span className="img-ph">🖼 Imagem{el.src ? <em><Tokens text={el.src} /></em> : null}</span>;

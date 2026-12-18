@@ -1,4 +1,5 @@
 import PDFDocument from 'pdfkit';
+import { layoutChart } from '../chart';
 import { lineHeight, pdfFontName, PdfKitMeasurer } from '../measure';
 import type { Item, LayoutDocument } from '../model';
 
@@ -43,6 +44,31 @@ function drawItem(doc: PDFKit.PDFDocument, it: Item, measurer: PdfKitMeasurer): 
       doc.save().lineWidth(it.strokeWidth).strokeColor(it.color)
         .moveTo(it.x, it.y).lineTo(it.x + it.width, it.y + it.height).stroke().restore();
       break;
+    case 'chart': {
+      doc.save();
+      for (const p of layoutChart(it.spec, it.data, it.width, it.height)) {
+        const X = (v: number) => it.x + v, Y = (v: number) => it.y + v;
+        switch (p.t) {
+          case 'rect': doc.rect(X(p.x), Y(p.y), p.w, p.h).fill(p.fill); break;
+          case 'line': doc.lineWidth(p.sw).strokeColor(p.stroke).moveTo(X(p.x1), Y(p.y1)).lineTo(X(p.x2), Y(p.y2)).stroke(); break;
+          case 'poly': {
+            doc.lineWidth(p.sw).lineJoin('round').strokeColor(p.stroke).moveTo(X(p.pts[0]![0]), Y(p.pts[0]![1]));
+            for (const [x, y] of p.pts.slice(1)) doc.lineTo(X(x), Y(y));
+            doc.stroke(); break;
+          }
+          case 'circle': doc.circle(X(p.cx), Y(p.cy), p.r).fill(p.fill); break;
+          case 'path': doc.save().translate(it.x, it.y).path(p.d).fill(p.fill).restore(); break;
+          case 'text': {
+            const font = { fontSize: p.size, bold: !!p.bold, italic: false };
+            const w = measurer.widthOf(p.s, font);
+            const tx = p.anchor === 'middle' ? p.x - w / 2 : p.anchor === 'end' ? p.x - w : p.x;
+            doc.font(pdfFontName(font)).fontSize(p.size).fillColor(p.color).text(p.s, X(tx), Y(p.y) - p.size * 0.35, { lineBreak: false });
+          }
+        }
+      }
+      doc.restore();
+      break;
+    }
     case 'image': {
       const buf = decodeImage(it.src);
       if (buf) doc.image(buf, it.x, it.y, { fit: [it.width, it.height] });

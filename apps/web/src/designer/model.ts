@@ -154,7 +154,7 @@ export function locate(t: Template, id: string): Located | undefined {
   return undefined;
 }
 
-export type ElementKind = 'text' | 'rect' | 'line' | 'image';
+export type ElementKind = 'text' | 'rect' | 'line' | 'image' | 'chart' | 'crosstab';
 
 export function makeElement(kind: ElementKind, at: { x: number; y: number }, extra: Partial<Element> = {}): Element {
   const base = { id: newId(), x: Math.max(0, at.x), y: Math.max(0, at.y) };
@@ -167,6 +167,10 @@ export function makeElement(kind: ElementKind, at: { x: number; y: number }, ext
       return { type: 'line', ...base, width: 150, height: 0, color: '#000000', strokeWidth: 0.5, ...extra } as Element;
     case 'image':
       return { type: 'image', ...base, width: 80, height: 50, src: '', ...extra } as Element;
+    case 'crosstab':
+      return { type: 'crosstab', ...base, width: 480, height: 40, rowField: 'F.campo', columnField: 'F.campo', aggregate: 'sum', sortRows: 'none', rowLimit: 100, columnLimit: 8, showTotals: true, decimals: 0, rowHeight: 16, fontSize: 9, ...extra } as Element;
+    case 'chart':
+      return { type: 'chart', ...base, width: 360, height: 170, chartType: 'bar', category: 'F.campo', aggregate: 'sum', sort: 'none', limit: 12, showValues: false, legend: true, decimals: 0, ...extra } as Element;
   }
 }
 
@@ -230,7 +234,7 @@ export function updateElement(draft: Template, id: string, patch: Record<string,
 
 export function updateElementStyle(draft: Template, id: string, patch: Style): void {
   const loc = locate(draft, id);
-  if (!loc || loc.element.type === 'line' || loc.element.type === 'image') return;
+  if (!loc || loc.element.type === 'line' || loc.element.type === 'image' || loc.element.type === 'chart' || loc.element.type === 'crosstab') return;
   const next = { ...(loc.element.style ?? {}), ...patch } as Record<string, unknown>;
   for (const k of Object.keys(next)) if (next[k] === undefined || next[k] === '') delete next[k];
   loc.element.style = next as Style;
@@ -413,6 +417,16 @@ export function collectExpressions(t: Template): ExprRef[] {
       if (el.printWhen) out.push({ path: `${path}.elements.${i}.printWhen`, src: el.printWhen, interpolated: false });
       if (el.type === 'text') out.push({ path: `${path}.elements.${i}.text`, src: el.text, interpolated: true });
       if (el.type === 'image') out.push({ path: `${path}.elements.${i}.src`, src: el.src, interpolated: true });
+      if (el.type === 'crosstab') {
+        out.push({ path: `${path}.elements.${i}.rowField`, src: el.rowField, interpolated: false });
+        out.push({ path: `${path}.elements.${i}.columnField`, src: el.columnField, interpolated: false });
+        if (el.value) out.push({ path: `${path}.elements.${i}.value`, src: el.value, interpolated: false });
+      }
+      if (el.type === 'chart') {
+        out.push({ path: `${path}.elements.${i}.category`, src: el.category, interpolated: false });
+        if (el.value) out.push({ path: `${path}.elements.${i}.value`, src: el.value, interpolated: false });
+        if (el.series) out.push({ path: `${path}.elements.${i}.series`, src: el.series, interpolated: false });
+      }
     });
   for (const [k, b] of Object.entries(t.bands)) band(`bands.${k}`, b);
   t.groups.forEach((g, i) => {

@@ -1,4 +1,6 @@
 import { evaluateBand } from './bands';
+import { ChartCollector } from './chart';
+import { CrosstabCollector, crosstabBands } from './crosstab';
 import { compileExpression, type Scope } from './expression';
 import type { TextMeasurer } from './measure';
 import type { BandInstance } from './model';
@@ -95,6 +97,13 @@ export async function buildBands(
   const out: BandInstance[] = [];
   const scopeFor = (F: Row, rowNumber: number): Scope => ({ F, P: params, V: vars.values(), ROW_NUMBER: rowNumber });
 
+  // gráficos (título/resumo): acumulam enquanto as linhas passam e recebem os dados no fim
+  const charts = new Map<unknown, ChartCollector>();
+  for (const band of [defs.title, defs.summary]) {
+    for (const el of band?.elements ?? []) if (el.type === 'chart') charts.set(el, new ChartCollector(el));
+  }
+  const clones = new WeakMap<object, object>(); // cópia deslocada → elemento original (chave dos gráficos)
+  const crosstabs = (defs.summary?.elements ?? []).flatMap((el) => (el.type === 'crosstab' ? [{ el, c: new CrosstabCollector(el) }] : []));
   const groupExprs = groups.map((g) => compileExpression(g.expression));
   let prevRow: Row | undefined;
   let prevKeys: unknown[] = [];
@@ -130,6 +139,8 @@ export async function buildBands(
     }
 
     vars.update(scopeFor(row, rowCount));
+    if (crosstabs.length) { const sc = scopeFor(row, rowCount); for (const x of crosstabs) x.c.add(sc); }
+    if (charts.size) { const sc = scopeFor(row, rowCount); for (const c of charts.values()) c.add(sc); }
     if (defs.detail) out.push(evaluateBand(template, defs.detail, 'detail', scopeFor(row, rowCount), measurer));
 
     prevRow = row;
@@ -140,8 +151,32 @@ export async function buildBands(
     if (defs.noData) out.push(evaluateBand(template, defs.noData, 'noData', scopeFor({}, 0), measurer));
   } else {
     closeGroups(0, prevRow!);
-    if (defs.summary) out.push(evaluateBand(template, defs.summary, 'summary', scopeFor(prevRow!, rowCount), measurer));
+    if (defs.summary) {
+      // tabelas cruzadas viram várias bandas (uma por linha); o que está acima delas (y menor) sai antes, o resto depois
+      const sc = scopeFor(prevRow!, rowCount);
+      let rest = defs.summary.elements.filter((e) => e.type !== 'crosstab');
+      let offset = 0;
+      const seg = (els: typeof rest, height: number) =>
+        out.push(evaluateBand(template, { height, elements: els.map((e) => { const c = { ...e, y: e.y - offset }; clones.set(c, e); return c; }) }, 'summary', sc, measurer));
+      for (const x of [...crosstabs].sort((p, q) => p.el.y - q.el.y)) {
+        const before = rest.filter((e) => e.y < x.el.y);
+        rest = rest.filter((e) => e.y >= x.el.y);
+        if (before.length) seg(before, x.el.y - offset);
+        out.push(...crosstabBands(template, x.el, x.c.result(), measurer));
+        offset = x.el.y;
+      }
+      if (!crosstabs.length) seg(rest, defs.summary.height);
+      else if (rest.length) seg(rest, Math.max(0, defs.summary.height - offset));
+    }
   }
 
+  for (const b of out) {
+    for (const it of b.items) {
+      if (it.kind !== 'chart') continue;
+      const src = (it as unknown as { source: object }).source;
+      const c = charts.get(clones.get(src) ?? src);
+      if (c) it.data = c.result();
+    }
+  }
   return { bands: out, rowCount, variables: vars.values() };
 }

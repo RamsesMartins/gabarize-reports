@@ -85,7 +85,7 @@ function ElementProps({ id }: { id: string }) {
 
   return (
     <>
-      <Section title={{ text: 'Texto', rect: 'Retângulo', line: 'Linha', image: 'Imagem' }[el.type]} right={
+      <Section title={{ text: 'Texto', rect: 'Retângulo', line: 'Linha', image: 'Imagem', chart: 'Gráfico', crosstab: 'Tabela cruzada' }[el.type]} right={
         <span className="icons">
           <button className="ibtn" title="Duplicar (Ctrl+D)" onClick={(e) => { e.stopPropagation(); duplicateSelected(); }}>⧉</button>
           <button className="ibtn" title="Trazer para frente" onClick={(e) => { e.stopPropagation(); edit((d) => M.reorderElement(d, id, 'front')); }}>▲</button>
@@ -105,6 +105,72 @@ function ElementProps({ id }: { id: string }) {
             <ExpressionEditor key={id} mode="template" value={el.src} suggestions={sug} minHeight={40} placeholder="https://… ou {{ F.logo }}" ariaLabel="Origem da imagem"
               onChange={(v) => patchElement(id, { src: v }, `src:${id}`)} />
           </Row>
+        )}
+        {el.type === 'crosstab' && (
+          <>
+            <Row label="Linhas" wide>
+              <ExpressionEditor key={`${id}r`} mode="expression" value={el.rowField} suggestions={sug} minHeight={36} placeholder="F.loja" ariaLabel="Campo das linhas" onChange={(v) => patchElement(id, { rowField: v }, `xr:${id}`)} />
+              <p className="hint">O que vira cada linha da tabela.</p>
+            </Row>
+            <Row label="Colunas" wide>
+              <ExpressionEditor key={`${id}k`} mode="expression" value={el.columnField} suggestions={sug} minHeight={36} placeholder="F.mes" ariaLabel="Campo das colunas" onChange={(v) => patchElement(id, { columnField: v }, `xk:${id}`)} />
+              <p className="hint">Cada valor diferente vira uma coluna.</p>
+            </Row>
+            <Row label="Valor" wide>
+              <ExpressionEditor key={`${id}x`} mode="expression" value={el.value ?? ''} suggestions={sug} minHeight={36} placeholder="F.faturamento (vazio = contar linhas)" ariaLabel="Valor da tabela cruzada" onChange={(v) => patchElement(id, { value: v || undefined }, `xv:${id}`)} />
+            </Row>
+            <Row label="Cálculo">
+              <select value={el.aggregate} onChange={(e) => patchElement(id, { aggregate: e.target.value as never })}>
+                <option value="sum">Soma</option><option value="count">Contagem</option><option value="avg">Média</option><option value="min">Mínimo</option><option value="max">Máximo</option>
+              </select>
+            </Row>
+            <Row label="Título 1ª col."><input value={el.rowLabel ?? ''} placeholder="Ex.: Loja" onChange={(e) => patchElement(id, { rowLabel: e.target.value || undefined }, `xl:${id}`)} /></Row>
+            <Row label="Ordem das linhas">
+              <select value={el.sortRows} onChange={(e) => patchElement(id, { sortRows: e.target.value as never })}>
+                <option value="none">Como vier da consulta</option><option value="desc">Maior total primeiro</option><option value="asc">Menor total primeiro</option>
+              </select>
+            </Row>
+            <Row label="Máx. colunas"><NumField value={el.columnLimit} step={1} min={1} onChange={(v) => patchElement(id, { columnLimit: Math.max(1, Math.min(20, Math.round(v))) })} /></Row>
+            <Row label="Casas decimais"><NumField value={el.decimals} step={1} min={0} onChange={(v) => patchElement(id, { decimals: Math.max(0, Math.min(6, Math.round(v))) })} /></Row>
+            <Row label="Opções"><Toggle on={el.showTotals} onChange={(b) => patchElement(id, { showTotals: b })}>Totais</Toggle></Row>
+            <p className="hint">Fica no <b>Resumo</b> e ocupa quantas linhas os dados pedirem (quebra de página automática). No Excel cada valor é uma célula numérica.</p>
+          </>
+        )}
+        {el.type === 'chart' && (
+          <>
+            <Row label="Tipo">
+              <Seg value={el.chartType} onChange={(v) => patchElement(id, { chartType: v })} options={[{ value: 'bar', label: 'Barras' }, { value: 'hbar', label: 'Horiz.' }, { value: 'line', label: 'Linhas' }, { value: 'pie', label: 'Pizza' }]} />
+            </Row>
+            <Row label="Título"><input value={el.title ?? ''} placeholder="Opcional" onChange={(e) => patchElement(id, { title: e.target.value || undefined }, `ct:${id}`)} /></Row>
+            <Row label="Categoria" wide>
+              <ExpressionEditor key={`${id}c`} mode="expression" value={el.category} suggestions={sug} minHeight={36} placeholder="F.loja" ariaLabel="Categoria do gráfico" onChange={(v) => patchElement(id, { category: v }, `cc:${id}`)} />
+              <p className="hint">O que vira cada barra/fatia/ponto (ex.: <code>F.loja</code>).</p>
+            </Row>
+            <Row label="Valor" wide>
+              <ExpressionEditor key={`${id}v`} mode="expression" value={el.value ?? ''} suggestions={sug} minHeight={36} placeholder="F.faturamento (vazio = contar linhas)" ariaLabel="Valor do gráfico" onChange={(v) => patchElement(id, { value: v || undefined }, `cv:${id}`)} />
+            </Row>
+            <Row label="Cálculo">
+              <select value={el.aggregate} onChange={(e) => patchElement(id, { aggregate: e.target.value as never })}>
+                <option value="sum">Soma</option><option value="count">Contagem</option><option value="avg">Média</option><option value="min">Mínimo</option><option value="max">Máximo</option>
+              </select>
+            </Row>
+            {el.chartType !== 'pie' && (
+              <Row label="Séries" wide>
+                <ExpressionEditor key={`${id}s`} mode="expression" value={el.series ?? ''} suggestions={sug} minHeight={36} placeholder="Opcional: F.mes (uma cor por mês)" ariaLabel="Séries do gráfico" onChange={(v) => patchElement(id, { series: v || undefined }, `cs:${id}`)} />
+              </Row>
+            )}
+            <Row label="Ordem">
+              <select value={el.sort} onChange={(e) => patchElement(id, { sort: e.target.value as never })}>
+                <option value="none">Como vier da consulta</option><option value="desc">Maior primeiro</option><option value="asc">Menor primeiro</option>
+              </select>
+            </Row>
+            <Row label="Limite"><NumField value={el.limit} step={1} min={1} onChange={(v) => patchElement(id, { limit: Math.max(1, Math.min(100, Math.round(v))) })} /></Row>
+            <Row label="Opções">
+              <Toggle on={el.showValues} onChange={(b) => patchElement(id, { showValues: b })}>Mostrar valores</Toggle>
+              <Toggle on={el.legend} onChange={(b) => patchElement(id, { legend: b })}>Legenda</Toggle>
+            </Row>
+            <p className="hint">O gráfico usa todas as linhas do relatório, por isso só fica no <b>Título</b> ou no <b>Resumo</b>. No Excel ele sai como tabela de dados.</p>
+          </>
         )}
         <Row label="Banda">
           <select value={loc.key} onChange={(e) => edit((d) => M.moveElementToBand(d, id, e.target.value as M.BandKey))}>

@@ -18,6 +18,8 @@ const TOOLS: { tool: M.ElementKind; label: string; icon: IconName }[] = [
   { tool: 'rect', label: 'Retângulo', icon: 'rect' },
   { tool: 'line', label: 'Linha', icon: 'line' },
   { tool: 'image', label: 'Imagem', icon: 'image' },
+  { tool: 'chart', label: 'Gráfico', icon: 'chart' },
+  { tool: 'crosstab', label: 'Tabela cruzada', icon: 'table' },
 ];
 
 export function Designer() {
@@ -153,6 +155,29 @@ function Workspace({ reload }: { reload(version?: number): Promise<void> }) {
     const sel = st.selection;
     const key = sel.kind === 'band' ? sel.key : sel.kind === 'element' ? M.locate(st.template, sel.id)?.key : (M.getBand(st.template, 'detail') ? 'detail' : M.bandOrder(st.template)[0]?.key);
     if (!key) return say('Adicione uma banda primeiro', 'err');
+    if (tool === 'crosstab') {
+      const target = M.getBand(st.template, 'summary') ? 'summary' : undefined;
+      if (!target) return say('A tabela cruzada precisa ver todas as linhas: adicione a banda “Resumo” primeiro', 'err');
+      const f = st.template.fields;
+      const strs = f.filter((x) => x.type === 'string'), num = f.find((x) => x.type === 'number');
+      const rowF = strs[0] ?? f[0], colF = strs[1] ?? strs[0] ?? f[1] ?? f[0];
+      st.addElement('summary', M.makeElement('crosstab', { x: 0, y: 2 }, { rowField: rowF ? `F.${rowF.name}` : 'F.campo', columnField: colF ? `F.${colF.name}` : 'F.campo', ...(num ? { value: `F.${num.name}` } : { aggregate: 'count' }) } as never));
+      if (key !== 'summary') say('Tabela cruzada adicionada na banda Resumo');
+      return;
+    }
+    if (tool === 'chart') {
+      // o gráfico precisa ver todas as linhas: só cabe no título ou no resumo
+      const ok = (k?: string) => k === 'title' || k === 'summary';
+      const target = ok(key) ? key : M.getBand(st.template, 'summary') ? 'summary' : M.getBand(st.template, 'title') ? 'title' : undefined;
+      if (!target) return say('Adicione a banda “Resumo” (ou o Título) para colocar um gráfico', 'err');
+      const strField = st.template.fields.find((f) => f.type === 'string') ?? st.template.fields[0];
+      const numField = st.template.fields.find((f) => f.type === 'number');
+      const band = M.getBand(st.template, target as M.BandKey);
+      if (band && band.height < 180) st.edit((d) => { const b = M.getBand(d, target as M.BandKey); if (b) b.height = 180; });
+      st.addElement(target as M.BandKey, M.makeElement('chart', { x: 4, y: 4 }, { category: strField ? `F.${strField.name}` : 'F.campo', ...(numField ? { value: `F.${numField.name}` } : { aggregate: 'count' }) } as never));
+      if (target !== key) say(`Gráfico adicionado na banda ${target === 'summary' ? 'Resumo' : 'Título'}`);
+      return;
+    }
     st.addElement(key, M.makeElement(tool, { x: 4, y: 2 }));
   };
 
