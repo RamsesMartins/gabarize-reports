@@ -4,6 +4,7 @@ import { api, ApiError, errorText, fetchFile, saveBlob, type CatalogItem, type E
 import { useAuth } from '../auth';
 import { Icon, type IconName } from '../components/Icon';
 import { Alert, EmptyState, Skeleton, useToast } from '../components/feedback';
+import { ParamField, type FetchOptions } from '../run/ParamField';
 import { buildParams, DOWNLOAD_LABEL, durationText, FORMAT_LABEL, friendlyError, initialValues, isFinal, labelOf, STATUS_LABEL, type FormValues, type RunFormat } from '../run/params';
 
 type Result = { kind: 'html'; html: string } | { kind: 'pdf'; url: string } | { kind: 'xlsx' };
@@ -41,7 +42,7 @@ export function Run() {
       setReport(r);
       const fromHistory = (location.state as { params?: Record<string, unknown> } | null)?.params;
       let saved: FormValues = {};
-      if (fromHistory) saved = Object.fromEntries(Object.entries(fromHistory).map(([k, v]) => [k, String(v)]));
+      if (fromHistory) saved = Object.fromEntries(Object.entries(fromHistory).map(([k, v]) => [k, Array.isArray(v) ? v.map(String) : String(v)]));
       else try { saved = JSON.parse(localStorage.getItem(storeKey) ?? '{}'); } catch { /* ignora */ }
       setValues(initialValues(r.parameters, saved));
     }).catch((e) => setLoadError(errorText(e)));
@@ -87,6 +88,7 @@ export function Run() {
     } finally { if (alive.current) setBusy(false); }
   };
 
+  const fetchOptions: FetchOptions = (name, deps) => api.post(`/reports/${id}/lookup`, { parameter: name, params: deps });
   const cancel = async () => { if (exec) await api.post(`/executions/${exec.id}/cancel`).catch(() => {}); };
   const download = async () => {
     if (!exec) return;
@@ -106,20 +108,11 @@ export function Run() {
           {report.description && <p className="muted">{report.description}</p>}
           {report.parameters.length === 0 && <p className="muted small">Este relatório não tem filtros: é só gerar.</p>}
           {report.parameters.map((p) => (
-            <label key={p.name} className={errors[p.name] ? 'has-error' : ''}>
-              <span>{labelOf(p)}{p.required && <b className="req"> *</b>}</span>
-              {p.type === 'boolean' ? (
-                <select value={values[p.name] ?? ''} onChange={(e) => setValues({ ...values, [p.name]: e.target.value })}>
-                  <option value="">—</option><option value="true">Sim</option><option value="false">Não</option>
-                </select>
-              ) : (
-                <input
-                  type={p.type === 'date' ? 'date' : 'text'} inputMode={p.type === 'number' ? 'decimal' : undefined}
-                  value={values[p.name] ?? ''} onChange={(e) => setValues({ ...values, [p.name]: e.target.value })}
-                />
-              )}
+            <div key={p.name} className={`field ${errors[p.name] ? 'has-error' : ''}`}>
+              <label id={`p-${p.name}-label`} htmlFor={`p-${p.name}`}><span>{labelOf(p)}{p.required && <b className="req"> *</b>}</span></label>
+              <ParamField def={p} id={`p-${p.name}`} values={values} onChange={(v) => setValues((cur) => ({ ...cur, [p.name]: v }))} fetchOptions={fetchOptions} />
               {errors[p.name] && <em className="field-error" role="alert"><Icon name="alert" size={13} />{errors[p.name]}</em>}
-            </label>
+            </div>
           ))}
           <div className="fmt">
             <span className="muted small">Formato de saída</span>

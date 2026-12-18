@@ -82,3 +82,31 @@ describe('labelOf', () => {
     expect(R.labelOf({ name: 'lojaId', type: 'number' } as never)).toBe('Loja Id');
   });
 });
+
+describe('parâmetros de seleção múltipla e dependências', () => {
+  const multi: R.ParamDef[] = [
+    { name: 'regioes', type: 'string', multiple: true, lookup: { dependsOn: [] } },
+    { name: 'lojas', type: 'number', multiple: true, required: true, lookup: { sql: 'SELECT id FROM loja WHERE $X{IN, regiao, regioes} AND x = $P{lojas}' } },
+  ];
+  it('dependsOn lê o servidor (dependsOn) ou a SQL do designer, sem o próprio nome', () => {
+    expect(R.dependsOn(multi[0]!)).toEqual([]);
+    expect(R.dependsOn(multi[1]!)).toEqual(['regioes']);
+    expect(R.dependsOn({ name: 'a', type: 'string', lookup: { dependsOn: ['b'] } })).toEqual(['b']);
+  });
+  it('valores iniciais: lista salva, padrão como lista, texto salvo errado é normalizado', () => {
+    expect(R.initialValues(multi, { regioes: ['sul', 'norte'] }).regioes).toEqual(['sul', 'norte']);
+    expect(R.initialValues([{ name: 'x', type: 'string', multiple: true, default: 'a' }]).x).toEqual(['a']);
+    expect(R.initialValues(multi, { regioes: 'sul' }).regioes).toEqual(['sul']);
+    expect(R.initialValues([{ name: 'x', type: 'string' }], { x: ['a', 'b'] }).x).toBe('a');
+  });
+  it('buildParams converte cada item e exige ao menos uma opção quando obrigatório', () => {
+    expect(R.buildParams(multi, { regioes: [], lojas: ['1', '2,5'] }).params).toEqual({ lojas: [1, 2.5] });
+    expect(R.buildParams(multi, { regioes: [], lojas: [] }).errors.lojas).toBe('Escolha ao menos uma opção');
+    expect(R.buildParams(multi, { regioes: [''], lojas: ['x'] }).errors.lojas).toBe('Informe um número');
+    expect(R.buildParams(multi, { regioes: ['a', 'b'], lojas: ['1'] }).params.regioes).toEqual(['a', 'b']);
+  });
+  it('o resumo abrevia listas longas', () => {
+    expect(R.summarizeParams(multi, { regioes: ['a', 'b'] })).toBe('Regioes: a, b');
+    expect(R.summarizeParams(multi, { regioes: ['a', 'b', 'c', 'd', 'e'] })).toBe('Regioes: a, b, c +2');
+  });
+});

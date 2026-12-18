@@ -1,4 +1,5 @@
-import { generate, renderHtml, resolveParameters, validateTemplate, type Row } from '@gabarize/engine';
+import { coerceParameter, generate, renderHtml, resolveParameters, validateTemplate, type Row } from '@gabarize/engine';
+import { extractParamNames } from '@gabarize/datasources';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import type { AuthUser, Deps } from '../app';
@@ -57,16 +58,95 @@ export function executionRoutes(app: FastifyInstance, { db, config, manager, bos
       .send(f.content);
   };
 
+  /** Parâmetros como o usuário final os recebe: a consulta da lista nunca sai; só de quais outros parâmetros ela depende. */
+  const publicParameters = (list: any[] | null) =>
+    (list ?? []).map(({ lookup, ...p }) => (lookup ? { ...p, lookup: { dependsOn: [...new Set([...String(lookup.sql ?? '').matchAll(/\$[PX]\{(?:[^,}]*,[^,}]*,)?\s*([A-Za-z_]\w*)\s*\}/g)].map((m) => m[1]!))].filter((n) => n !== p.name) } } : p));
+
   app.get('/catalog', { preHandler: guard() }, async (req) =>
-    db.query(
+    (await db.query(
       `SELECT r.id, r.name, r.description, r.published_version AS version, v.template->'parameters' AS parameters
        FROM reports r JOIN report_versions v ON v.report_id = r.id AND v.version = r.published_version
        WHERE r.published_version IS NOT NULL
          AND ($1 OR r.visibility = 'all_users' OR EXISTS (SELECT 1 FROM report_grants g WHERE g.report_id = r.id AND g.user_id = $2))
        ORDER BY r.name`,
       [privileged(req.auth), req.auth.id],
-    ),
+    )).map((r: any) => ({ ...r, parameters: publicParameters(r.parameters) })),
   );
+
+  /**
+   * Opções de um parâmetro com lista vinda do banco. Quem executa usa a consulta da versão publicada;
+   * o designer pode testar o rascunho (template + consulta ainda não salvos).
+   */
+  app.post('/reports/:id/lookup', { preHandler: guard() }, async (req) => {
+    const { id } = parse(idParams, req.params);
+    const b = parse(
+      z.object({
+        parameter: z.string().min(1).max(100),
+        params: z.record(z.unknown()).default({}),
+        template: z.unknown().optional(),
+        source: z.object({ connectionId: uuid, sql: z.string().max(100_000) }).optional(),
+      }),
+      req.body,
+    );
+    const report = await db.one('SELECT r.* FROM reports r WHERE r.id = $1', [id]);
+    if (!report || !(await canRun(req.auth, report))) throw notFound('Relatório');
+    const draft = b.template !== undefined || b.source !== undefined;
+    if (draft && !privileged(req.auth)) throw forbidden('Somente a versão publicada pode ser usada');
+
+    let rawTemplate = b.template;
+    let connectionId = b.source?.connectionId;
+    if (rawTemplate === undefined || connectionId === undefined) {
+      const no = report.published_version ?? (await db.one('SELECT max(version) AS v FROM report_versions WHERE report_id = $1', [id]))?.v;
+      const v = await db.one(
+        `SELECT v.template, c.id AS connection_id
+         FROM report_versions v JOIN reports r ON r.id = v.report_id JOIN datasets d ON d.id = r.dataset_id
+         JOIN connections c ON c.id = COALESCE((v.source->>'connectionId')::uuid, d.connection_id)
+         WHERE v.report_id = $1 AND v.version = $2`,
+        [id, no],
+      );
+      if (!v) throw notFound('Versão');
+      rawTemplate ??= v.template;
+      connectionId ??= v.connection_id;
+    }
+    const { template, issues } = validateTemplate(rawTemplate);
+    if (!template) throw new HttpError(422, 'INVALID_TEMPLATE', 'Template inválido', issues);
+    const def = template.parameters.find((p) => p.name === b.parameter);
+    if (!def?.lookup) throw notFound('Lista do parâmetro');
+
+    const conn = await db.one('SELECT * FROM connections WHERE id = $1', [connectionId]);
+    if (!conn) throw notFound('Conexão');
+    // valores dos parâmetros dos quais a lista depende (já convertidos para o tipo de cada um)
+    const needed = extractParamNames(def.lookup.sql, conn.dialect);
+    const values: Record<string, unknown> = {};
+    const missing: string[] = [];
+    for (const name of needed) {
+      const dep = template.parameters.find((p) => p.name === name);
+      const raw = b.params[name];
+      if (!dep || name === def.name || raw === undefined || raw === null || raw === '' || (Array.isArray(raw) && raw.length === 0)) { missing.push(name); continue; }
+      const r = coerceParameter(dep, raw);
+      if ('error' in r) throw new HttpError(400, 'INVALID_PARAMETERS', `${name}: ${r.error}`);
+      values[name] = r.value;
+    }
+    if (missing.length) throw new HttpError(409, 'NEEDS_PARAMS', `Informe antes: ${missing.join(', ')}`, { missing });
+
+    const LIMIT = 1000;
+    const rows: Row[] = [];
+    let truncated = false;
+    for await (const row of manager.query(
+      connectionId!, toConnectionConfig(conn, config),
+      { sql: def.lookup.sql, params: values, paramTypes: Object.fromEntries(template.parameters.map((p) => [p.name, p.type])) },
+      { timeoutMs: Math.min(config.queryTimeoutMs, 20_000), maxRows: LIMIT + 1 },
+    )) {
+      if (rows.length >= LIMIT) { truncated = true; break; }
+      rows.push(row);
+    }
+    const options = rows.map((row) => {
+      const [value, label] = Object.values(row);
+      const v = value instanceof Date ? value.toISOString().slice(0, 10) : value;
+      return { value: v, label: String(label ?? v ?? '') };
+    });
+    return { options, truncated };
+  });
 
   /**
    * Enfileira a execução e responde 202 com o id. Com `wait` (segundos), espera o término e já

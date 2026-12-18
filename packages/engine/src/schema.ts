@@ -93,6 +93,13 @@ export const ParameterSchema = z.object({
   default: z.unknown().optional(),
   /** Lista fixa de opções (para parâmetros de seleção). */
   options: z.array(z.object({ value: z.unknown(), label: z.string() })).optional(),
+  /** Seleção múltipla: o valor é uma lista (use `IN ($P{x})` ou `$X{IN, coluna, x}` na consulta). */
+  multiple: z.boolean().optional(),
+  /**
+   * Opções vindas do banco: consulta que devolve `value` e (opcional) `label` — as duas primeiras colunas.
+   * Pode usar `$P{outro}` de outros parâmetros (lista dependente). Roda na conexão do relatório.
+   */
+  lookup: z.object({ sql: z.string().max(20_000) }).optional(),
 });
 export type Parameter = z.infer<typeof ParameterSchema>;
 

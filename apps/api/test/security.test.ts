@@ -38,7 +38,7 @@ describe('matriz de autorização (todas as rotas, geradas do próprio servidor)
 
   it('usuário comum só acessa as rotas de execução; o resto é 403', async () => {
     const VIEWER_OK = new Set([
-      'GET /api/auth/me', 'GET /api/catalog', 'POST /api/reports/:id/execute', 'GET /api/executions', 'GET /api/executions/:id',
+      'GET /api/auth/me', 'GET /api/catalog', 'POST /api/reports/:id/execute', 'POST /api/reports/:id/lookup', 'GET /api/executions', 'GET /api/executions/:id',
       'GET /api/executions/:id/file', 'POST /api/executions/:id/cancel',
     ]);
     const leaked: string[] = [];

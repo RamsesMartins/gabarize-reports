@@ -1,10 +1,11 @@
 import { useState } from 'react';
+import { api, errorText } from '../api';
 import { useConfirm, useToast } from '../components/feedback';
 import { ExpressionEditor } from './ExpressionEditor';
 import { StyleFields } from './StyleFields';
 import * as M from './model';
 import { DND_TYPE, type DndPayload } from './Canvas';
-import { useDesigner } from './store';
+import { sourceToSave, useDesigner } from './store';
 import { Row, Seg, Toggle } from './ui';
 
 type Tab = 'fields' | 'params' | 'vars' | 'groups' | 'styles';
@@ -101,6 +102,11 @@ function Params() {
               </select>
               <Toggle on={p.required} onChange={(b) => edit((d) => { d.parameters[i]!.required = b; })}>Obrigatório</Toggle>
             </Row>
+            <Row label="Seleção">
+              <Toggle on={!!p.multiple} onChange={(b) => edit((d) => { if (b) d.parameters[i]!.multiple = true; else delete d.parameters[i]!.multiple; })} title="O usuário escolhe vários valores. No SQL use $X{IN, coluna, nome} ou IN ($P{nome})">Várias opções</Toggle>
+              <Toggle on={!!p.lookup} onChange={(b) => edit((d) => { if (b) d.parameters[i]!.lookup = { sql: 'SELECT id AS value, nome AS label FROM tabela ORDER BY nome' }; else delete d.parameters[i]!.lookup; })} title="As opções vêm de uma consulta ao banco">Lista do banco</Toggle>
+            </Row>
+            {p.lookup && <LookupEditor index={i} />}
             <Row label="Padrão"><input value={p.default == null ? '' : String(p.default)} placeholder={p.type === 'date' ? 'AAAA-MM-DD' : ''} onChange={(e) => edit((d) => { d.parameters[i]!.default = e.target.value === '' ? undefined : e.target.value; }, `pd${i}`)} /></Row>
             <div className="card-foot"><span className="muted small">{uses ? `usado em ${uses} lugar(es)` : 'não usado no layout'}</span><button className="btn small danger" onClick={() => edit((d) => { d.parameters.splice(i, 1); })}>Remover</button></div>
           </div>
@@ -202,5 +208,38 @@ function Styles() {
         </div>
       )}
     </>
+  );
+}
+
+
+/** Consulta que alimenta a lista de opções de um parâmetro, com teste contra o banco. */
+function LookupEditor({ index }: { index: number }) {
+  const edit = useDesigner((s) => s.edit);
+  const t = useDesigner((s) => s.template);
+  const meta = useDesigner((s) => s.meta);
+  const p = t.parameters[index]!;
+  const [res, setRes] = useState<{ options: { value: unknown; label: string }[]; truncated: boolean } | null>(null);
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const deps = [...(p.lookup?.sql ?? '').matchAll(/\$[PX]\{(?:[^,}]*,[^,}]*,)?\s*([A-Za-z_]\w*)\s*\}/g)].map((m) => m[1]!).filter((n) => n !== p.name);
+
+  const test = async () => {
+    if (!meta) return;
+    const src = sourceToSave(useDesigner.getState());
+    if (!src) { setErr('Defina a consulta do relatório (Fonte de dados) antes de testar.'); return; }
+    setBusy(true); setErr(''); setRes(null);
+    try { setRes(await api.post(`/reports/${meta.reportId}/lookup`, { parameter: p.name, params: {}, template: useDesigner.getState().template, source: src })); }
+    catch (e) { setErr(errorText(e)); } finally { setBusy(false); }
+  };
+
+  return (
+    <div className="lookup-ed">
+      <textarea rows={4} spellCheck={false} value={p.lookup?.sql ?? ''} onChange={(e) => edit((d) => { d.parameters[index]!.lookup = { sql: e.target.value }; }, `pq${index}`)} aria-label="Consulta da lista de opções" />
+      <p className="hint">Devolva <code>value</code> (o que filtra) e, opcionalmente, <code>label</code> (o que aparece) — as duas primeiras colunas. Use <code>$P{'{outro}'}</code> para filtrar pela escolha de outro parâmetro (lista dependente).</p>
+      {deps.length > 0 && <p className="hint">Depende de: <b>{deps.join(', ')}</b>. O teste aqui só funciona se a lista não precisar deles; use a pré-visualização.</p>}
+      <button type="button" className="btn small" onClick={test} disabled={busy || !(p.lookup?.sql ?? '').trim() || deps.length > 0}>{busy ? 'Testando…' : 'Testar lista'}</button>
+      {err && <div className="alert error pre">{err}</div>}
+      {res && <div className="lookup-res"><b>{res.options.length}{res.truncated ? '+' : ''} opção(ões)</b>: {res.options.slice(0, 6).map((o) => o.label).join(' · ')}{res.options.length > 6 && ' …'}</div>}
+    </div>
   );
 }

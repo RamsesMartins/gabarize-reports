@@ -5,10 +5,32 @@ export interface ParamDef {
   type: 'string' | 'number' | 'date' | 'boolean';
   label?: string;
   required?: boolean;
-  default?: string | number | boolean | null;
+  default?: string | number | boolean | string[] | number[] | null;
+  /** Seleção múltipla: o valor é uma lista. */
+  multiple?: boolean;
+  /** Lista fixa de opções. */
+  options?: { value: unknown; label: string }[];
+  /**
+   * Opções vindas do banco. Quem executa recebe só `dependsOn` (a consulta fica no servidor);
+   * no designer o parâmetro traz também a `sql`.
+   */
+  lookup?: { sql?: string; dependsOn?: string[] };
 }
 
-export type FormValues = Record<string, string>;
+/** Valor de um campo do formulário: texto, ou lista no caso de seleção múltipla. */
+export type FieldValue = string | string[];
+export type FormValues = Record<string, FieldValue>;
+
+/** Nomes dos outros parâmetros dos quais a lista de opções depende. */
+export function dependsOn(p: ParamDef): string[] {
+  if (!p.lookup) return [];
+  if (p.lookup.dependsOn) return p.lookup.dependsOn;
+  const names = [...(p.lookup.sql ?? '').matchAll(/\$[PX]\{(?:[^,}]*,[^,}]*,)?\s*([A-Za-z_]\w*)\s*\}/g)].map((m) => m[1]!);
+  return [...new Set(names)].filter((n) => n !== p.name);
+}
+
+const asList = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : v == null || v === '' ? [] : [String(v)]);
+export const isFilled = (v: FieldValue | undefined) => (Array.isArray(v) ? v.some((x) => x.trim() !== '') : (v ?? '').trim() !== '');
 
 /** Rótulo para quem executa: o do relatório ou, sem ele, o nome técnico legível (`data_inicio` → "Data inicio"). */
 export const labelOf = (p: ParamDef) => {
@@ -23,7 +45,11 @@ export function initialValues(defs: ParamDef[], saved: FormValues = {}): FormVal
   const out: FormValues = {};
   for (const p of defs) {
     const s = saved[p.name];
-    out[p.name] = s !== undefined && s !== '' ? s : p.default == null ? '' : String(p.default);
+    if (p.multiple) out[p.name] = s !== undefined && isFilled(s) ? asList(s) : asList(p.default);
+    else {
+      const one = Array.isArray(s) ? s[0] : s;
+      out[p.name] = one !== undefined && one !== '' ? one : p.default == null || Array.isArray(p.default) ? '' : String(p.default);
+    }
   }
   return out;
 }
@@ -39,24 +65,30 @@ const isRealDate = (s: string) => {
 export function buildParams(defs: ParamDef[], values: FormValues): { params: Record<string, unknown>; errors: Record<string, string> } {
   const params: Record<string, unknown> = {};
   const errors: Record<string, string> = {};
-  for (const p of defs) {
-    const raw = (values[p.name] ?? '').trim();
-    if (raw === '') {
-      if (p.required) errors[p.name] = 'Obrigatório';
-      continue;
-    }
+  const convert = (p: ParamDef, raw: string): { v: unknown } | { err: string } => {
     if (p.type === 'number') {
       const n = Number(raw.replace(',', '.'));
-      if (!Number.isFinite(n)) errors[p.name] = 'Informe um número';
-      else params[p.name] = n;
-    } else if (p.type === 'date') {
-      if (!isRealDate(raw)) errors[p.name] = 'Data inválida';
-      else params[p.name] = raw;
-    } else if (p.type === 'boolean') {
-      params[p.name] = raw === 'true';
-    } else {
-      params[p.name] = raw;
+      return Number.isFinite(n) ? { v: n } : { err: 'Informe um número' };
     }
+    if (p.type === 'date') return isRealDate(raw) ? { v: raw } : { err: 'Data inválida' };
+    if (p.type === 'boolean') return { v: raw === 'true' };
+    return { v: raw };
+  };
+  for (const p of defs) {
+    const given = values[p.name];
+    const items = p.multiple ? asList(given).map((x) => x.trim()).filter(Boolean) : [(Array.isArray(given) ? given[0] ?? '' : given ?? '').trim()].filter(Boolean);
+    if (items.length === 0) {
+      if (p.required) errors[p.name] = p.multiple ? 'Escolha ao menos uma opção' : 'Obrigatório';
+      continue;
+    }
+    const converted: unknown[] = [];
+    for (const raw of items) {
+      const r = convert(p, raw);
+      if ('err' in r) { errors[p.name] = r.err; break; }
+      converted.push(r.v);
+    }
+    if (errors[p.name]) continue;
+    params[p.name] = p.multiple ? converted : converted[0];
   }
   // intervalos: "inicio/fim", "de/ate", "start/end" — fim antes do início é quase sempre engano
   const pairs: [string, string][] = [['inicio', 'fim'], ['data_inicio', 'data_fim'], ['de', 'ate'], ['start', 'end']];
@@ -79,7 +111,8 @@ export function summarizeParams(defs: ParamDef[], params: Record<string, unknown
   const order = new Map(defs.map((d, i) => [d.name, i]));
   const entries = Object.entries(params).sort(([a], [b]) => (order.get(a) ?? 1e9) - (order.get(b) ?? 1e9));
   const parts = entries.map(([k, v]) => {
-    const val = typeof v === 'boolean' ? (v ? 'sim' : 'não') : typeof v === 'string' ? fmtDateBR(v) : String(v);
+    const one = (x: unknown) => (typeof x === 'boolean' ? (x ? 'sim' : 'não') : typeof x === 'string' ? fmtDateBR(x) : String(x));
+    const val = Array.isArray(v) ? (v.length > 3 ? `${v.slice(0, 3).map(one).join(', ')} +${v.length - 3}` : v.map(one).join(', ')) : one(v);
     return `${labels[k] ?? k}: ${val}`;
   });
   return parts.length ? parts.join(' · ') : 'sem parâmetros';

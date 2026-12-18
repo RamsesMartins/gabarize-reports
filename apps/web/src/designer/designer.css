@@ -93,3 +93,8 @@
 .pod .zoom { min-width: 50px; padding: 0 6px; font-variant-numeric: tabular-nums; }
 .pod-btn[draggable=true] { cursor: grab; }
 @media (max-width: 1560px) { .toolbar .tl { display: none; } .toolbar .btn { padding: 7px 11px; } .toolbar .pod-btn { padding: 0 8px; } }
+
+.lookup-ed { display: grid; gap: 6px; margin: 4px 0 8px; } .lookup-ed textarea { font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; width: 100%; resize: vertical; }
+.lookup-res { font-size: 12px; background: var(--ok-soft, #e9f8ee); border-radius: 8px; padding: 6px 9px; }
+.preview-bar .pv-field { display: grid; gap: 4px; min-width: 150px; max-width: 280px; } .preview-bar .pv-field.wide { min-width: 240px; } .preview-bar .pv-field > label { font-size: 12px; color: var(--muted); }
+.preview-bar .multi-list { max-height: 120px; }

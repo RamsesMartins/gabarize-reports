@@ -43,6 +43,31 @@ export function reportRoutes(app: FastifyInstance, { db, config, manager, guard,
     return template;
   };
 
+  /** A consulta de cada lista de opções: SELECT seguro, usando só OUTROS parâmetros declarados, sem ciclos entre listas. */
+  const checkLookups = async (template: ReturnType<typeof checkTemplate>, connectionId: string) => {
+    const declared = new Set(template.parameters.map((p) => p.name));
+    const deps = new Map<string, string[]>();
+    for (const p of template.parameters) {
+      if (!p.lookup) continue;
+      const bad = (message: string, details?: unknown) => new HttpError(422, 'INVALID_LOOKUP', `Lista do parâmetro “${p.name}”: ${message}`, details);
+      if (!p.lookup.sql.trim()) throw bad('escreva a consulta ou remova a lista');
+      const names = await checkSql(p.lookup.sql, connectionId); // 422 se não for SELECT seguro
+      const unknown = names.filter((n) => !declared.has(n));
+      if (unknown.length) throw bad(`usa parâmetros que não existem: ${unknown.join(', ')}`, { unknown });
+      if (names.includes(p.name)) throw bad('não pode depender do próprio valor');
+      deps.set(p.name, names);
+    }
+    const visiting = new Set<string>(), done = new Set<string>();
+    const visit = (n: string, path: string[]) => {
+      if (done.has(n)) return;
+      if (visiting.has(n)) throw new HttpError(422, 'INVALID_LOOKUP', `Listas dependem umas das outras em ciclo: ${[...path, n].join(' → ')}`);
+      visiting.add(n);
+      for (const d of deps.get(n) ?? []) visit(d, [...path, n]);
+      visiting.delete(n); done.add(n);
+    };
+    for (const n of deps.keys()) visit(n, []);
+  };
+
   app.get('/reports', designers, async () => (await db.query(`${SELECT} ORDER BY r.name`)).map(view));
 
   app.get('/reports/:id', designers, async (req) => view(await load(parse(idParams, req.params).id)));
@@ -174,6 +199,8 @@ export function reportRoutes(app: FastifyInstance, { db, config, manager, guard,
     await load(id);
     const template = checkTemplate(b.template);
     if (b.source) await checkSql(b.source.sql, b.source.connectionId); // 422 se não for um SELECT seguro; 404 se a conexão não existe
+    const lookupConn = b.source?.connectionId ?? (await db.one('SELECT d.connection_id AS id FROM reports r JOIN datasets d ON d.id = r.dataset_id WHERE r.id = $1', [id]))?.id;
+    if (lookupConn) await checkLookups(template, lookupConn);
     const version = await db.tx(async (c) => {
       await c.query('SELECT id FROM reports WHERE id = $1 FOR UPDATE', [id]); // serializa versões concorrentes
       const next = (await c.query('SELECT coalesce(max(version), 0) + 1 AS n FROM report_versions WHERE report_id = $1', [id])).rows[0].n;

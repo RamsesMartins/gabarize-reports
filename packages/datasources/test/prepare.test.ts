@@ -175,3 +175,38 @@ describe('guardSql: funções de arquivo, rede e administração', () => {
     }
   });
 });
+
+describe('prepareQuery: listas e $X{IN}', () => {
+  const sql = 'SELECT * FROM t WHERE a IN ($P{ids}) AND b = $P{b}';
+  it('lista expande em um bind por item (cada dialeto)', () => {
+    const p = { ids: [1, 2, 3], b: 'x' };
+    expect(prepareQuery(sql, 'postgres', p)).toMatchObject({ sql: 'SELECT * FROM t WHERE a IN ($1, $2, $3) AND b = $4', positional: [1, 2, 3, 'x'] });
+    expect(prepareQuery(sql, 'mysql', p)).toMatchObject({ sql: 'SELECT * FROM t WHERE a IN (?, ?, ?) AND b = ?', positional: [1, 2, 3, 'x'] });
+    expect(prepareQuery(sql, 'mssql', p)).toMatchObject({ sql: 'SELECT * FROM t WHERE a IN (@p_ids__0, @p_ids__1, @p_ids__2) AND b = @p_b', named: { p_ids__0: 1, p_ids__1: 2, p_ids__2: 3, p_b: 'x' } });
+    expect(prepareQuery(sql, 'oracle', p).sql).toBe('SELECT * FROM t WHERE a IN (:p_ids__0, :p_ids__1, :p_ids__2) AND b = :p_b');
+  });
+  it('lista usada duas vezes reaproveita os binds no postgres', () => {
+    const q = prepareQuery('SELECT 1 WHERE a IN ($P{l}) OR b IN ($P{l})', 'postgres', { l: ['a', 'b'] });
+    expect(q.sql).toBe('SELECT 1 WHERE a IN ($1, $2) OR b IN ($1, $2)');
+    expect(q.positional).toEqual(['a', 'b']);
+  });
+  it('lista vazia vira NULL; valores nunca entram no SQL', () => {
+    expect(prepareQuery('SELECT 1 WHERE a IN ($P{l})', 'mysql', { l: [] }).sql).toBe('SELECT 1 WHERE a IN (NULL)');
+    expect(prepareQuery(sql, 'mysql', { ids: ["1'); DROP TABLE t;--"], b: 'x' }).sql).not.toContain('DROP');
+  });
+  it('$X{IN, coluna, param}: com valores vira IN; vazio/nulo vira 1=1', () => {
+    const x = 'SELECT * FROM t WHERE $X{IN, t.cat, cats} AND ativo = 1';
+    expect(prepareQuery(x, 'postgres', { cats: ['a', 'b'] })).toMatchObject({ sql: 'SELECT * FROM t WHERE t.cat IN ($1, $2) AND ativo = 1', positional: ['a', 'b'] });
+    expect(prepareQuery(x, 'postgres', { cats: [] }).sql).toBe('SELECT * FROM t WHERE 1=1 AND ativo = 1');
+    expect(prepareQuery(x, 'postgres', { cats: null }).sql).toBe('SELECT * FROM t WHERE 1=1 AND ativo = 1');
+    expect(prepareQuery(x, 'mysql', { cats: 'solo' })).toMatchObject({ sql: 'SELECT * FROM t WHERE t.cat IN (?) AND ativo = 1', positional: ['solo'] });
+  });
+  it('$X{IN} só aceita identificador simples como coluna e conta como parâmetro', () => {
+    expect(prepareQuery('SELECT 1 WHERE $X{IN, a) OR (1=1, c}', 'mysql', { c: [1] }).sql).toContain('$X{IN, a) OR');
+    expect(extractParamNames('SELECT 1 WHERE $X{IN, t.cat, cats} AND x = $P{y}', 'postgres').sort()).toEqual(['cats', 'y']);
+  });
+  it('datas em lista são convertidas item a item', () => {
+    const q = prepareQuery('SELECT 1 WHERE d IN ($P{ds})', 'mysql', { ds: ['2026-01-02'] }, { ds: 'date' });
+    expect(q.positional[0]).toBeInstanceOf(Date);
+  });
+});

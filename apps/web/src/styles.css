@@ -105,8 +105,8 @@ tbody tr { transition: background .12s; } tbody tr:hover { background: #fafafc; 
 .rcard-foot { display: flex; justify-content: space-between; align-items: center; padding-top: 6px; } .rcard-go { color: var(--brand); font-size: 13px; font-weight: 500; display: inline-flex; align-items: center; gap: 2px; }
 .run-layout { display: grid; grid-template-columns: 340px 1fr; gap: 22px; align-items: start; }
 .run-form { display: grid; gap: 14px; margin: 0; position: sticky; top: 76px; } .run-form h2 { margin: 0; font-size: 20px; }
-.run-form label > span { color: var(--text); font-size: 13px; font-weight: 500; } .req { color: var(--err); }
-label.has-error input, label.has-error select { border-color: var(--err); background: var(--err-soft); } .field-error { color: var(--err); font-style: normal; font-size: 12px; display: flex; gap: 4px; align-items: center; }
+.run-form .field { display: grid; gap: 6px; } .run-form .field > label { display: block; } .run-form label > span { color: var(--text); font-size: 13px; font-weight: 500; } .req { color: var(--err); }
+label.has-error input, .field.has-error input, .field.has-error select, .field.has-error .multi, label.has-error select { border-color: var(--err); background: var(--err-soft); } .field-error { color: var(--err); font-style: normal; font-size: 12px; display: flex; gap: 4px; align-items: center; }
 .field-hint { font-size: 12px; color: var(--muted); }
 .fmt { display: grid; gap: 6px; }
 .seg { display: inline-flex; padding: 2px; background: #e8e8ed; border-radius: 9px; gap: 2px; border: 0; overflow: visible; }
@@ -144,3 +144,11 @@ label.has-error input, label.has-error select { border-color: var(--err); backgr
 
 .brand-mark { width: 30px; height: 30px; object-fit: contain; }
 .login-logo { display: block; width: 290px; max-width: 85%; height: auto; margin: 4px auto 2px; }
+
+.param-hint { font-size: 13px; color: var(--muted); padding: 9px 12px; border: 1px dashed var(--line); border-radius: 10px; } .param-hint.err { color: var(--err); border-color: var(--err); }
+.multi { border: 1px solid var(--line); border-radius: 10px; background: #fff; overflow: hidden; }
+.multi-bar { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-bottom: 1px solid var(--line); background: #fafafc; flex-wrap: wrap; }
+.multi-bar input[type=search] { flex: 1 1 110px; min-width: 100px; padding: 5px 8px; font-size: 13px; }
+.multi-bar .link { border: 0; background: none; color: var(--brand); font: inherit; font-size: 13px; cursor: pointer; padding: 2px 0; } .multi-bar .link:disabled { color: var(--muted); cursor: default; }
+.multi-list { max-height: 188px; overflow: auto; padding: 4px 0; }
+.multi-item { display: flex !important; align-items: center; gap: 8px; padding: 5px 12px; cursor: pointer; font-size: 14px; } .multi-item:hover { background: rgba(0,0,0,.04); } .multi-item input { width: auto; margin: 0; }

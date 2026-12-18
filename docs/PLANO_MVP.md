@@ -204,3 +204,24 @@ O SQL Server é amd64: em Apple Silicon roda emulado (mais lento).
 
 * Logo oficial em `docs/brand/logo-original.png` (fundo branco). Em `apps/web/public/` ficam as versões derivadas, com fundo transparente: `logo.png` (completa, login), `logo-mark.png` (só o ícone, barra superior), `favicon.png` e `apple-touch-icon.png`.
 * Para refazer os recortes: converter o branco em transparência ("cor para alfa"), recortar a logo completa e o ícone (467×467 com margem) e redimensionar para 900, 256, 64 e 180 px de largura.
+
+## 16. Ciclo de diferenciação (pós-MVP)
+
+Objetivo: fechar as lacunas frente ao Jasper e reforçar o que nos diferencia (web, governança, simplicidade).
+
+| # | Marco | Estado |
+|---|---|---|
+| M8 | Parâmetros: lista vinda do banco, dependentes, seleção múltipla | **feito** |
+| M9 | Agendamento + entrega por e-mail | a fazer |
+| M10 | Gráficos (barras, linhas, pizza) e tabela cruzada | a fazer |
+| M11 | Segurança por usuário (`$P{USUARIO}`) e SSO (OIDC/LDAP) | a fazer |
+| M12 | API com token e incorporação; comparar versões e aprovação; modelos prontos | a fazer |
+
+### M8 — Parâmetros com listas
+
+* **Lista do banco**: o parâmetro ganha `lookup.sql` (devolve `value` e, opcional, `label` — as duas primeiras colunas), roda na conexão da versão, no máximo 1000 opções e 20 s. Fica no template, portanto **versionada** com o layout.
+* **Dependentes**: a consulta da lista pode usar `$P{outro}`. A tela só carrega a lista quando os parâmetros de que ela depende estão preenchidos, recarrega quando mudam e descarta a escolha que deixou de existir. Ciclos entre listas são recusados ao salvar.
+* **Seleção múltipla** (`multiple: true`): o valor é uma lista (até 1000 itens). Na SQL: `$P{x}` expande para um bind por item (`IN ($P{x})`) e `$X{IN, coluna, x}` (como no Jasper) vira `coluna IN (…)` ou `1=1` quando nada foi escolhido — filtro opcional. Valores nunca entram no texto da SQL. Lista vazia em `$P{}` vira `NULL`.
+* **Segurança**: quem executa nunca recebe a SQL da lista (o catálogo só informa `lookup.dependsOn`). A SQL passa pelo mesmo `guardSql` (somente SELECT) ao salvar, só pode citar outros parâmetros declarados, e o designer testa listas do rascunho (`template` + `source` no corpo, só admin/designer).
+* **API**: `POST /reports/:id/lookup { parameter, params, template?, source? }` → `{ options: [{value,label}], truncated }`; `409 NEEDS_PARAMS` se faltar um parâmetro de que a lista depende.
+* **Interface**: componente único `ParamField` (tela de execução e pré-visualização): lista única, múltipla com filtro, Todos/Limpar e contador, sem opções, carregando e erro. No designer, aba Parâm.: "Várias opções", "Lista do banco" e "Testar lista".
