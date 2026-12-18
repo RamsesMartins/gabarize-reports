@@ -1,4 +1,4 @@
-# Checklist de segurança (M7)
+# Segurança
 
 Legenda: ✅ implementado e coberto por teste · 📄 responsabilidade de quem instala (documentado) · ⚠️ risco aceito
 
@@ -31,7 +31,7 @@ Legenda: ✅ implementado e coberto por teste · 📄 responsabilidade de quem i
 
 ## Dependências (`npm audit --omit=dev`)
 - ✅ Corrigidos: `fast-jwt` (via `@fastify/jwt` 10), `react-router` 7, `uuid`, `unzipper` (overrides).
-- ⚠️ `zod` 3.x (alto, DoS de memória em coleções enormes): mitigado pelo limite de 5 MB do corpo; migração ao zod 4 fica para depois do MVP.
+- ⚠️ `zod` 3.x (alto, DoS de memória em coleções enormes): mitigado pelo limite de 5 MB do corpo; migração ao zod 4 está prevista.
 - ⚠️ `glob`/`archiver` dentro do `exceljs` (moderado): afeta apenas padrões `ignore` de glob, que o exceljs não usa com entrada do usuário.
 
 ## Operação
