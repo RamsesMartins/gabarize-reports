@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, ApiError, errorText, type ReportRow } from '../api';
-import { Icon } from '../components/Icon';
+import { Icon, type IconName } from '../components/Icon';
 import { useConfirm, useToast } from '../components/feedback';
 import { Canvas, DND_TYPE, type DndPayload } from './Canvas';
 import { DataPanel } from './DataPanel';
@@ -13,11 +13,11 @@ import { isDirty, sourceToSave, useDesigner, type SourceDef } from './store';
 import { Modal } from './ui';
 import { VersionsModal } from './VersionsModal';
 
-const TOOLS: { tool: M.ElementKind; label: string; icon: string }[] = [
-  { tool: 'text', label: 'Texto', icon: 'T' },
-  { tool: 'rect', label: 'Retângulo', icon: '▭' },
-  { tool: 'line', label: 'Linha', icon: '／' },
-  { tool: 'image', label: 'Imagem', icon: '🖼' },
+const TOOLS: { tool: M.ElementKind; label: string; icon: IconName }[] = [
+  { tool: 'text', label: 'Texto', icon: 'text' },
+  { tool: 'rect', label: 'Retângulo', icon: 'rect' },
+  { tool: 'line', label: 'Linha', icon: 'line' },
+  { tool: 'image', label: 'Imagem', icon: 'image' },
 ];
 
 export function Designer() {
@@ -161,32 +161,46 @@ function Workspace({ reload }: { reload(version?: number): Promise<void> }) {
       <div className="toolbar">
         <Link to="/reports" className="icon-btn" title="Voltar aos relatórios" aria-label="Voltar aos relatórios" onClick={(e) => { if (dirty) { e.preventDefault(); void askLeave().then((ok) => { if (ok) navigate('/reports'); }); } }}><Icon name="back" size={18} /></Link>
         <div className="title">
-          <b>{meta.name}</b>
-          <span className="muted small"> v{meta.latestVersion ?? '—'}{dirty ? ' · alterações não salvas' : ' · salvo'}{meta.publishedVersion ? ` · publicada v${meta.publishedVersion}` : ' · não publicada'}</span>
+          <b title={meta.name}>{meta.name}</b>
+          <span className="statusline">
+            <span className={`state ${dirty ? 'dirty' : 'saved'}`}><i />{dirty ? 'Alterações não salvas' : 'Salvo'}</span>
+            <span className="muted">v{meta.latestVersion ?? '—'}</span>
+            {meta.publishedVersion ? <span className="badge ok">Publicada v{meta.publishedVersion}</span> : <span className="badge">Não publicada</span>}
+          </span>
         </div>
-        <div className="sep" />
-        {TOOLS.map((t) => (
-          <button key={t.tool} className="btn tool" title={`Inserir ${t.label} (ou arraste)`} draggable
-            onDragStart={(e) => { e.dataTransfer.setData(DND_TYPE, JSON.stringify({ kind: 'tool', tool: t.tool } satisfies DndPayload)); e.dataTransfer.effectAllowed = 'copy'; }}
-            onClick={() => addTool(t.tool)}><span>{t.icon}</span>{t.label}</button>
-        ))}
-        <div className="sep" />
-        <button className="icon-btn" disabled={!canUndo} onClick={() => useDesigner.getState().undo()} title="Desfazer (Ctrl+Z)" aria-label="Desfazer"><Icon name="undo" size={17} /></button>
-        <button className="icon-btn" disabled={!canRedo} onClick={() => useDesigner.getState().redo()} title="Refazer (Ctrl+Y)" aria-label="Refazer"><Icon name="redo" size={17} /></button>
-        <div className="sep" />
-        <button className="icon-btn" onClick={() => useDesigner.getState().setZoom(zoom - 0.25)} title="Reduzir" aria-label="Reduzir zoom"><Icon name="zoomOut" size={17} /></button>
-        <span className="zoom">{Math.round(zoom * 100)}%</span>
-        <button className="icon-btn" onClick={() => useDesigner.getState().setZoom(zoom + 0.25)} title="Ampliar" aria-label="Ampliar zoom"><Icon name="zoomIn" size={17} /></button>
-        <label className="chk" title="Mostrar grade"><input type="checkbox" checked={grid.show} onChange={(e) => useDesigner.getState().setGrid({ show: e.target.checked })} />Grade</label>
-        <label className="chk" title="Encaixar na grade"><input type="checkbox" checked={grid.snap} onChange={(e) => useDesigner.getState().setGrid({ snap: e.target.checked })} />Encaixar</label>
+
+        <div className="pod" role="group" aria-label="Inserir elemento">
+          {TOOLS.map((t) => (
+            <button key={t.tool} className="pod-btn" title={`Inserir ${t.label} (clique ou arraste para uma banda)`} draggable
+              onDragStart={(e) => { e.dataTransfer.setData(DND_TYPE, JSON.stringify({ kind: 'tool', tool: t.tool } satisfies DndPayload)); e.dataTransfer.effectAllowed = 'copy'; }}
+              onClick={() => addTool(t.tool)}><Icon name={t.icon} size={17} /><span className="tl">{t.label}</span></button>
+          ))}
+        </div>
+
+        <div className="pod" role="group" aria-label="Histórico">
+          <button className="pod-btn icon" disabled={!canUndo} onClick={() => useDesigner.getState().undo()} title="Desfazer (Ctrl+Z)" aria-label="Desfazer"><Icon name="undo" size={17} /></button>
+          <button className="pod-btn icon" disabled={!canRedo} onClick={() => useDesigner.getState().redo()} title="Refazer (Ctrl+Y)" aria-label="Refazer"><Icon name="redo" size={17} /></button>
+        </div>
+
+        <div className="pod" role="group" aria-label="Zoom">
+          <button className="pod-btn icon" onClick={() => useDesigner.getState().setZoom(zoom - 0.25)} title="Reduzir" aria-label="Reduzir zoom"><Icon name="zoomOut" size={17} /></button>
+          <button className="zoom" onClick={() => useDesigner.getState().setZoom(1)} title="Voltar para 100%">{Math.round(zoom * 100)}%</button>
+          <button className="pod-btn icon" onClick={() => useDesigner.getState().setZoom(zoom + 0.25)} title="Ampliar" aria-label="Ampliar zoom"><Icon name="zoomIn" size={17} /></button>
+        </div>
+
+        <div className="pod" role="group" aria-label="Grade">
+          <button className={`pod-btn ${grid.show ? 'on' : ''}`} aria-pressed={grid.show} title="Mostrar a grade" onClick={() => useDesigner.getState().setGrid({ show: !grid.show })}><Icon name="grid" size={17} /><span className="tl">Grade</span></button>
+          <button className={`pod-btn ${grid.snap ? 'on' : ''}`} aria-pressed={grid.snap} title="Encaixar elementos na grade ao mover" onClick={() => useDesigner.getState().setGrid({ snap: !grid.snap })}><Icon name="magnet" size={17} /><span className="tl">Encaixar</span></button>
+        </div>
+
         <div className="spacer" />
         <button className={`issues-pill ${errors.length ? 'err' : warnings.length ? 'warn' : 'ok'}`} onClick={() => setModal('issues')} title="Problemas no relatório">
           <Icon name={errors.length ? 'xCircle' : warnings.length ? 'alert' : 'checkCircle'} size={14} />{errors.length ? `${errors.length} erro(s)` : warnings.length ? `${warnings.length} aviso(s)` : 'Sem problemas'}
         </button>
-        <button className={`btn ${hasSource ? '' : 'attention'}`} onClick={() => setModal('source')} title="Conexão e consulta SQL deste relatório"><Icon name="database" size={15} />Fonte de dados</button>
-        <button className="btn" onClick={() => setModal('versions')}><Icon name="layers" size={15} />Versões</button>
-        <button className="btn" onClick={() => setModal('preview')} disabled={errors.length > 0} title={errors.length ? 'Corrija os erros antes de visualizar' : ''}><Icon name="eye" size={15} />Pré-visualizar</button>
-        <button className="btn primary" onClick={() => setModal('save')} disabled={!dirty && !!meta.latestVersion} title="Ctrl+S"><Icon name="save" size={15} />Salvar</button>
+        <button className={`btn ${hasSource ? '' : 'attention'}`} onClick={() => setModal('source')} title="Conexão e consulta SQL deste relatório"><Icon name="database" size={15} /><span className="tl">Fonte de dados</span></button>
+        <button className="btn" onClick={() => setModal('versions')} title="Histórico de versões"><Icon name="layers" size={15} /><span className="tl">Versões</span></button>
+        <button className="btn" onClick={() => setModal('preview')} disabled={errors.length > 0} title={errors.length ? 'Corrija os erros antes de visualizar' : 'Pré-visualizar com dados reais'}><Icon name="eye" size={15} /><span className="tl">Pré-visualizar</span></button>
+        <button className="btn primary" onClick={() => setModal('save')} disabled={!dirty && !!meta.latestVersion} title="Salvar nova versão (Ctrl+S)"><Icon name="save" size={15} />Salvar</button>
       </div>
 
       <div className="workspace">

@@ -1,9 +1,4 @@
 .designer { height: 100vh; display: flex; flex-direction: column; background: var(--bg); }
-.toolbar { display: flex; align-items: center; gap: 4px; padding: 8px 14px; background: rgba(255,255,255,.85); backdrop-filter: saturate(180%) blur(20px); border-bottom: 1px solid rgba(0,0,0,.08); overflow-x: auto; white-space: nowrap; }
-.toolbar > * { flex-shrink: 0; }
-@media (max-width: 1600px) { .btn.tool { font-size: 0; gap: 0; } .btn.tool span { font-size: 15px; } }
-.toolbar .title { display: grid; line-height: 1.2; margin: 0 6px; } .toolbar .sep { width: 1px; height: 24px; background: var(--line); margin: 0 4px; }
-.btn.tool { border-radius: 9px; padding: 6px 10px; box-shadow: none; border-color: transparent; background: transparent; } .btn.tool:hover:not(:disabled) { background: rgba(0,0,0,.06); } .btn.tool span { font-size: 15px; width: 16px; text-align: center; } .zoom { width: 42px; text-align: center; font-variant-numeric: tabular-nums; } .chk { font-size: 12px; }
 .issues-pill { display: inline-flex; align-items: center; gap: 5px; border: 0; border-radius: 980px; padding: 5px 12px; font-weight: 500; font: inherit; font-size: 12px; cursor: pointer; }
 .issues-pill.ok { background: var(--ok-soft); color: var(--ok); } .issues-pill.warn { background: var(--warn-soft); color: var(--warn); } .issues-pill.err { background: var(--err-soft); color: var(--err); }
 .workspace { flex: 1; display: grid; grid-template-columns: 290px 1fr 300px; min-height: 0; }
@@ -81,3 +76,20 @@
 .btn.attention { border-color: var(--brand); color: var(--brand); box-shadow: 0 0 0 3px rgba(0,113,227,.15); }
 .hint-box { display: grid; gap: 8px; justify-items: start; padding: 4px 0; }
 .linklike { border: 0; background: none; padding: 0; font: inherit; color: var(--brand); cursor: pointer; } .linklike:hover { text-decoration: underline; }
+
+/* barra do designer */
+.toolbar { display: flex; align-items: center; gap: 10px; padding: 8px 16px; background: rgba(255,255,255,.86); backdrop-filter: saturate(180%) blur(20px); -webkit-backdrop-filter: saturate(180%) blur(20px); border-bottom: 1px solid rgba(0,0,0,.08); overflow-x: auto; white-space: nowrap; }
+.toolbar > * { flex-shrink: 0; }
+.toolbar .title { display: grid; gap: 2px; line-height: 1.2; margin: 0 8px 0 2px; max-width: 280px; } .toolbar .title b { overflow: hidden; text-overflow: ellipsis; font-size: 14px; letter-spacing: -.01em; }
+.statusline { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+.state { display: inline-flex; align-items: center; gap: 5px; } .state i { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); } .state.dirty { color: var(--warn); } .state.dirty i { background: #ff9f0a; }
+.statusline .badge { font-size: 11px; padding: 1px 8px; }
+.pod { display: inline-flex; align-items: center; gap: 2px; padding: 3px; background: #ececf0; border-radius: 11px; }
+.pod-btn, .pod .zoom { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 30px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; color: #3a3a3c; font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; transition: background .15s, box-shadow .15s, color .15s; }
+.pod-btn.icon { width: 30px; padding: 0; }
+.pod-btn:hover:not(:disabled), .pod .zoom:hover { background: rgba(255,255,255,.75); }
+.pod-btn:disabled { opacity: .35; cursor: not-allowed; }
+.pod-btn.on { background: #fff; color: var(--brand); box-shadow: 0 1px 3px rgba(0,0,0,.14); }
+.pod .zoom { min-width: 50px; padding: 0 6px; font-variant-numeric: tabular-nums; }
+.pod-btn[draggable=true] { cursor: grab; }
+@media (max-width: 1560px) { .toolbar .tl { display: none; } .toolbar .btn { padding: 7px 11px; } .toolbar .pod-btn { padding: 0 8px; } }
