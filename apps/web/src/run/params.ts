@@ -10,7 +10,13 @@ export interface ParamDef {
 
 export type FormValues = Record<string, string>;
 
-export const labelOf = (p: ParamDef) => p.label?.trim() || p.name;
+/** Rótulo para quem executa: o do relatório ou, sem ele, o nome técnico legível (`data_inicio` → "Data inicio"). */
+export const labelOf = (p: ParamDef) => {
+  const l = p.label?.trim();
+  if (l) return l;
+  const t = p.name.replace(/[_-]+/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').trim();
+  return t.charAt(0).toUpperCase() + t.slice(1);
+};
 
 /** Valores iniciais: o último usado (se ainda for válido para o parâmetro), senão o padrão do relatório. */
 export function initialValues(defs: ParamDef[], saved: FormValues = {}): FormValues {

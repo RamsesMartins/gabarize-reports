@@ -40,7 +40,7 @@ describe('formulário de parâmetros', () => {
 
 describe('textos do histórico', () => {
   it('resume parâmetros com rótulos e datas em pt-BR', () => {
-    expect(R.summarizeParams(defs, { inicio: '2026-01-01', fim: '2026-03-31', so_ativos: true, extra: 3 })).toBe('Data inicial: 01/01/2026 · Data final: 31/03/2026 · so_ativos: sim · extra: 3');
+    expect(R.summarizeParams(defs, { inicio: '2026-01-01', fim: '2026-03-31', so_ativos: true, extra: 3 })).toBe('Data inicial: 01/01/2026 · Data final: 31/03/2026 · So ativos: sim · extra: 3');
     // ordem dos filtros do relatório, não a do banco (que vem em ordem alfabética)
     expect(R.summarizeParams(defs, { fim: '2026-03-31', inicio: '2026-03-01' })).toBe('Data inicial: 01/03/2026 · Data final: 31/03/2026');
     expect(R.summarizeParams(defs, {})).toBe('sem parâmetros');
@@ -71,5 +71,14 @@ describe('textos do histórico', () => {
     expect(R.friendlyError('TIMEOUT', 'x')).toContain('período menor');
     expect(R.friendlyError('SQL', 'Tabela inexistente')).toBe('Tabela inexistente');
     expect(R.friendlyError(null, null)).toBe('Não foi possível gerar o relatório.');
+  });
+});
+
+describe('labelOf', () => {
+  it('usa o rótulo do relatório quando existe', () => expect(R.labelOf({ name: 'ini', type: 'date', label: ' A partir de ' } as never)).toBe('A partir de'));
+  it('sem rótulo, deixa o nome técnico legível', () => {
+    expect(R.labelOf({ name: 'inicio', type: 'date' } as never)).toBe('Inicio');
+    expect(R.labelOf({ name: 'data_inicio', type: 'date' } as never)).toBe('Data inicio');
+    expect(R.labelOf({ name: 'lojaId', type: 'number' } as never)).toBe('Loja Id');
   });
 });

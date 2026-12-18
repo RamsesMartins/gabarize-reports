@@ -2,11 +2,17 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { api, ApiError, errorText, fetchFile, saveBlob, type CatalogItem, type ExecutionRow } from '../api';
 import { useAuth } from '../auth';
+import { Icon, type IconName } from '../components/Icon';
+import { Alert, EmptyState, Skeleton, useToast } from '../components/feedback';
 import { buildParams, DOWNLOAD_LABEL, durationText, FORMAT_LABEL, friendlyError, initialValues, isFinal, labelOf, STATUS_LABEL, type FormValues, type RunFormat } from '../run/params';
 
 type Result = { kind: 'html'; html: string } | { kind: 'pdf'; url: string } | { kind: 'xlsx' };
 
+const FMT_ICON: Record<RunFormat, IconName> = { html: 'globe', pdf: 'pdf', xlsx: 'excel' };
+const FMT_HINT: Record<RunFormat, string> = { html: 'Ver aqui na tela', pdf: 'Arquivo para imprimir ou enviar', xlsx: 'Planilha para analisar' };
+
 export function Run() {
+  const toast = useToast();
   const { id } = useParams();
   const { user } = useAuth();
   const location = useLocation();
@@ -73,7 +79,7 @@ export function Run() {
         if (isFinal(cur.status)) break;
         await new Promise((r) => setTimeout(r, cur.status === 'queued' ? 900 : 500));
       }
-      if (cur.status === 'success') await showResult(cur);
+      if (cur.status === 'success') { await showResult(cur); toast('Relatório gerado'); }
       else if (cur.status === 'error') setError(friendlyError(cur.errorCode, cur.error));
     } catch (e) {
       if (!alive.current) return;
@@ -84,21 +90,21 @@ export function Run() {
   const cancel = async () => { if (exec) await api.post(`/executions/${exec.id}/cancel`).catch(() => {}); };
   const download = async () => {
     if (!exec) return;
-    try { const f = await fetchFile(`/executions/${exec.id}/file`); saveBlob(f.blob, f.filename); } catch (e) { setError(errorText(e)); }
+    try { const f = await fetchFile(`/executions/${exec.id}/file`); saveBlob(f.blob, f.filename); toast(`${f.filename} baixado`); } catch (e) { setError(errorText(e)); }
   };
 
-  if (loadError) return <div className="card"><div className="alert error">{loadError}</div><Link to="/">← Voltar ao catálogo</Link></div>;
-  if (!report) return <div className="muted center-text">Carregando…</div>;
+  if (loadError) return <div className="card"><EmptyState icon="alert" title="Não foi possível abrir o relatório" action={<Link className="btn primary" to="/"><Icon name="back" size={16} />Voltar aos relatórios</Link>}>{loadError}</EmptyState></div>;
+  if (!report) return <div className="run-layout"><div className="card"><Skeleton rows={5} /></div><div className="card"><Skeleton rows={3} /></div></div>;
 
   const running = busy && exec && !isFinal(exec.status);
   return (
     <>
-      <div className="crumbs"><Link to="/">Relatórios</Link> / <b>{report.name}</b></div>
+      <nav className="crumbs" aria-label="Você está em"><Link to="/"><Icon name="back" size={15} />Relatórios</Link><Icon name="chevron" size={13} /><b>{report.name}</b></nav>
       <div className="run-layout">
         <form className="card run-form" onSubmit={run} noValidate>
           <h2>{report.name}</h2>
           {report.description && <p className="muted">{report.description}</p>}
-          {report.parameters.length === 0 && <p className="muted small">Este relatório não tem filtros.</p>}
+          {report.parameters.length === 0 && <p className="muted small">Este relatório não tem filtros: é só gerar.</p>}
           {report.parameters.map((p) => (
             <label key={p.name} className={errors[p.name] ? 'has-error' : ''}>
               <span>{labelOf(p)}{p.required && <b className="req"> *</b>}</span>
@@ -112,22 +118,23 @@ export function Run() {
                   value={values[p.name] ?? ''} onChange={(e) => setValues({ ...values, [p.name]: e.target.value })}
                 />
               )}
-              {errors[p.name] && <em className="field-error" role="alert">{errors[p.name]}</em>}
+              {errors[p.name] && <em className="field-error" role="alert"><Icon name="alert" size={13} />{errors[p.name]}</em>}
             </label>
           ))}
           <div className="fmt">
-            <span className="muted small">Formato</span>
-            <div className="seg">
+            <span className="muted small">Formato de saída</span>
+            <div className="seg" role="radiogroup" aria-label="Formato de saída">
               {(Object.keys(FORMAT_LABEL) as RunFormat[]).map((f) => (
-                <button type="button" key={f} className={format === f ? 'on' : ''} onClick={() => setFormat(f)}>{FORMAT_LABEL[f]}</button>
+                <button type="button" role="radio" aria-checked={format === f} aria-label={FORMAT_LABEL[f]} key={f} className={format === f ? 'on' : ''} onClick={() => setFormat(f)} title={FMT_HINT[f]}><Icon name={FMT_ICON[f]} size={15} />{FORMAT_LABEL[f]}</button>
               ))}
             </div>
+            <span className="field-hint">{FMT_HINT[format]}</span>
           </div>
-          <button className="btn primary big" disabled={busy}>{busy ? 'Gerando…' : 'Gerar relatório'}</button>
+          <button className="btn primary big" disabled={busy}>{busy ? 'Gerando…' : <><Icon name="play" size={16} />Gerar relatório</>}</button>
         </form>
 
         <section className="run-result">
-          {!exec && !error && <div className="card empty muted">Preencha os filtros e clique em <b>Gerar relatório</b>.</div>}
+          {!exec && !error && <div className="card"><EmptyState icon="file" title="Pronto para gerar">Preencha os filtros ao lado e clique em <b>Gerar relatório</b>. O resultado aparece aqui.</EmptyState></div>}
           {exec && (
             <div className={`status-bar ${exec.status}`} role="status">
               <span className="dot" />
@@ -135,14 +142,15 @@ export function Run() {
               {exec.status === 'success' && <span className="muted"> · {exec.rowCount ?? 0} linha(s) · {durationText(exec.startedAt, exec.finishedAt)}</span>}
               {exec.status === 'queued' && <span className="muted"> · aguardando vaga para executar</span>}
               <span className="grow" />
-              {running && <button className="btn small" type="button" onClick={cancel}>Cancelar</button>}
-              {exec.status === 'success' && <button className="btn small" type="button" onClick={download}>Baixar {DOWNLOAD_LABEL[exec.format]}</button>}
+              {running && <button className="btn small" type="button" onClick={cancel}><Icon name="stop" size={12} />Cancelar</button>}
+              {exec.status === 'success' && <button className="btn small primary" type="button" onClick={download}><Icon name="download" size={14} />Baixar {DOWNLOAD_LABEL[exec.format]}</button>}
             </div>
           )}
-          {error && <div className="alert error" role="alert">{error}</div>}
+          {running && <div className="progress" aria-hidden="true" />}
+          {error && <Alert>{error}</Alert>}
           {result?.kind === 'html' && <iframe className="viewer" title="Relatório" sandbox="" srcDoc={result.html} />}
           {result?.kind === 'pdf' && <iframe className="viewer" title="Relatório em PDF" src={result.url} />}
-          {result?.kind === 'xlsx' && <div className="card empty">O arquivo Excel foi baixado. <button className="btn small" onClick={download}>Baixar de novo</button></div>}
+          {result?.kind === 'xlsx' && <div className="card"><EmptyState icon="excel" title="Planilha baixada" action={<button className="btn" onClick={download}><Icon name="download" size={15} />Baixar de novo</button>}>O arquivo Excel foi salvo na pasta de downloads do seu navegador.</EmptyState></div>}
         </section>
       </div>
     </>

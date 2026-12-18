@@ -183,3 +183,9 @@ O SQL Server é amd64: em Apple Silicon roda emulado (mais lento).
 * **Carga HTTP** (`deploy/loadtest/load.mjs`): 300 usuários simultâneos, fluxo completo, 300/300 sem erro em 39 s; gargalo = CPU do PDF. O limite de login por IP (120/min) barrou 181 de 300 logins vindos de um único IP: agora configurável (`GZ_LOGIN_RATE_MAX`).
 * **Instalação**: `docs/INSTALACAO.md`.
 * **Pendente pós-MVP**: zod 4, worker separado do processo da API para escalar PDF, SSO.
+
+## 13. Revisão de interface e usabilidade (pós-M7)
+
+* **Visual**: sistema de design próprio inspirado na Apple (fonte do sistema, barra superior translúcida com blur, cantos grandes, sombras suaves, botões em pílula, controle segmentado, anel de foco), com ícones SVG próprios (`components/Icon.tsx`, sem dependência nova). Respeita `prefers-reduced-motion`.
+* **Heurísticas de Nielsen aplicadas**: (1) visibilidade do estado: toasts, esqueletos de carregamento, barra de progresso e status na execução; (2) linguagem do usuário: filtros sem nome técnico, textos de erro sem jargão; (3) controle: Esc fecha, cancelar execução, desfazer no designer; (4) consistência: um só componente para avisos, diálogos, vazios e cabeçalhos; (5) prevenção de erros: diálogos de confirmação que dizem a consequência, foco inicial em "Cancelar" nas ações destrutivas, botão com verbo ("Excluir relatório"), aviso de relatório não publicado; (6) reconhecimento: ações com ícone + dica, navegação com ícones, formato de saída com explicação; (8) minimalismo: estados vazios com orientação e botão de ação; (9) erros: mensagem + próximo passo; (10) ajuda: dicas contextuais nos formulários.
+* Os 9 `confirm()`/`alert()` nativos foram substituídos pelo diálogo comum. Modo escuro e testes de interface automatizados ficam para depois.

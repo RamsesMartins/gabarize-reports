@@ -1,4 +1,5 @@
 import { Fragment, useRef, type CSSProperties, type DragEvent, type PointerEvent as RPE } from 'react';
+import { useConfirm } from '../components/feedback';
 import * as M from './model';
 import type { BandKey, Element, Template, TextEl } from './model';
 import { useDesigner } from './store';
@@ -105,6 +106,7 @@ function ElementView({ el, bandKey }: { el: Element; bandKey: BandKey }) {
 }
 
 function BandView({ entry }: { entry: M.BandEntry }) {
+  const confirm = useConfirm();
   const t = useDesigner((s) => s.template);
   const zoom = useDesigner((s) => s.zoom);
   const grid = useDesigner((s) => s.grid);
@@ -146,9 +148,9 @@ function BandView({ entry }: { entry: M.BandEntry }) {
         <span className="band-name">{entry.label}</span>
         <span className="band-dim">{entry.band.height} pt</span>
         {selected && (
-          <button className="band-x" title="Remover banda" onClick={(e) => {
+          <button className="band-x" title="Remover banda" onClick={async (e) => {
             e.stopPropagation();
-            if (entry.band.elements.length && !confirm(`Remover a banda "${entry.label}" e seus ${entry.band.elements.length} elementos?`)) return;
+            if (entry.band.elements.length && !(await confirm({ title: `Remover a banda “${entry.label}”?`, message: `Os ${entry.band.elements.length} elementos dela também serão removidos. Você pode desfazer com Ctrl+Z.`, confirmLabel: 'Remover banda', danger: true }))) return;
             edit((d) => M.removeBand(d, entry.key));
             select({ kind: 'none' });
           }}>Remover</button>

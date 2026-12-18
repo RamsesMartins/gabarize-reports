@@ -2,6 +2,8 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Navigate } from 'react-router-dom';
 import { api, errorText, type UserRow } from '../api';
 import { useAuth } from '../auth';
+import { Icon } from '../components/Icon';
+import { Alert, PageHead, Skeleton, useToast } from '../components/feedback';
 import { Modal } from '../designer/ui';
 
 const ROLE: Record<UserRow['role'], string> = { admin: 'Administrador', designer: 'TI (cria relatórios)', viewer: 'Usuário (executa)' };
@@ -12,6 +14,7 @@ export function Users() {
 }
 
 function UsersAdmin() {
+  const toast = useToast();
   const { user: me } = useAuth();
   const [rows, setRows] = useState<UserRow[] | null>(null);
   const [error, setError] = useState('');
@@ -22,15 +25,15 @@ function UsersAdmin() {
 
   const create = async (e: FormEvent) => {
     e.preventDefault(); setError('');
-    try { await api.post('/users', f); setF({ name: '', email: '', password: '', role: 'viewer' }); await load(); } catch (err) { setError(errorText(err)); }
+    try { await api.post('/users', f); toast(`Usuário ${f.name} criado`); setF({ name: '', email: '', password: '', role: 'viewer' }); await load(); } catch (err) { setError(errorText(err)); }
   };
 
   return (
     <>
-      <div className="page-head"><h1>Usuários</h1></div>
-      {error && <div className="alert error">{error}</div>}
+      <PageHead title="Usuários" subtitle="Quem acessa o sistema e com qual perfil." />
+      {error && <Alert>{error}</Alert>}
       <form className="card form-grid" onSubmit={create}>
-        <h3>Novo usuário</h3>
+        <div className="card-title" style={{ gridColumn: "1/-1" }}><Icon name="plus" size={18} /><h3>Novo usuário</h3></div>
         <label>Nome<input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} required /></label>
         <label>E-mail<input type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} required /></label>
         <label>Senha inicial<input type="password" minLength={8} value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} required autoComplete="new-password" /></label>
@@ -41,21 +44,21 @@ function UsersAdmin() {
         </label>
         <div><button className="btn primary">Criar usuário</button></div>
       </form>
-      <div className="card table-card">
-        <table>
+      <div className="card table-card table-scroll">
+        {!rows ? <Skeleton rows={4} cols={4} /> : <table>
           <thead><tr><th>Nome</th><th>E-mail</th><th>Perfil</th><th>Situação</th><th /></tr></thead>
           <tbody>
             {rows?.map((u) => (
               <tr key={u.id}>
                 <td>{u.name}{u.id === me!.id && <span className="muted small"> (você)</span>}</td><td>{u.email}</td><td>{ROLE[u.role]}</td>
                 <td>{u.active ? <span className="badge ok">ativo</span> : <span className="badge">desativado</span>}</td>
-                <td className="right"><button className="btn small" onClick={() => setEdit(u)}>Editar</button></td>
+                <td className="right"><button className="icon-btn" onClick={() => setEdit(u)} title="Editar" aria-label={`Editar ${u.name}`}><Icon name="edit" size={16} /></button></td>
               </tr>
             ))}
           </tbody>
-        </table>
+        </table>}
       </div>
-      {edit && <EditUser user={edit} self={edit.id === me!.id} onClose={() => setEdit(null)} onSaved={async () => { setEdit(null); await load(); }} />}
+      {edit && <EditUser user={edit} self={edit.id === me!.id} onClose={() => setEdit(null)} onSaved={async () => { setEdit(null); toast('Usuário atualizado'); await load(); }} />}
     </>
   );
 }
@@ -83,7 +86,7 @@ function EditUser({ user, self, onClose, onSaved }: { user: UserRow; self: boole
         <label>Nova senha <span className="muted small">(deixe em branco para manter)</span>
           <input type="password" minLength={8} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" />
         </label>
-        {error && <div className="alert error">{error}</div>}
+        {error && <Alert>{error}</Alert>}
         <div className="modal-actions"><button type="button" className="btn ghost" onClick={onClose}>Cancelar</button><button className="btn primary">Salvar</button></div>
       </form>
     </Modal>

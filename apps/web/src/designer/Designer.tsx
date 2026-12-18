@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, ApiError, errorText, type ReportRow } from '../api';
+import { Icon } from '../components/Icon';
+import { useConfirm, useToast } from '../components/feedback';
 import { Canvas, DND_TYPE, type DndPayload } from './Canvas';
 import { DataPanel } from './DataPanel';
 import * as M from './model';
@@ -40,6 +42,10 @@ export function Designer() {
 }
 
 function Workspace({ reload }: { reload(version?: number): Promise<void> }) {
+  const navigate = useNavigate();
+  const confirm = useConfirm();
+  const globalToast = useToast();
+  const askLeave = () => confirm({ title: 'Sair sem salvar?', message: 'Há alterações que ainda não foram salvas e serão perdidas.', confirmLabel: 'Sair sem salvar', cancelLabel: 'Continuar editando', danger: true });
   const meta = useDesigner((s) => s.meta)!;
   const template = useDesigner((s) => s.template);
   const dirty = useDesigner(isDirty);
@@ -48,12 +54,11 @@ function Workspace({ reload }: { reload(version?: number): Promise<void> }) {
   const canUndo = useDesigner((s) => s.past.length > 0);
   const canRedo = useDesigner((s) => s.future.length > 0);
   const [modal, setModal] = useState<null | 'preview' | 'versions' | 'save' | 'issues'>(null);
-  const [toast, setToast] = useState<{ text: string; kind: 'ok' | 'err' } | null>(null);
   const [saveIssues, setSaveIssues] = useState<{ path: string; message: string }[]>([]);
   const [comment, setComment] = useState('');
   const [busy, setBusy] = useState(false);
 
-  const say = (text: string, kind: 'ok' | 'err' = 'ok') => { setToast({ text, kind }); setTimeout(() => setToast((t) => (t?.text === text ? null : t)), 4000); };
+  const say = (text: string, kind: 'ok' | 'err' = 'ok') => globalToast(text, kind);
   const issues = useMemo(() => M.analyze(template), [template]);
   const errors = issues.filter((i) => i.level === 'error');
   const warnings = issues.filter((i) => i.level === 'warning');
@@ -131,7 +136,7 @@ function Workspace({ reload }: { reload(version?: number): Promise<void> }) {
   return (
     <div className="designer">
       <div className="toolbar">
-        <Link to="/reports" className="btn ghost" onClick={(e) => { if (dirty && !confirm('Há alterações não salvas. Sair mesmo assim?')) e.preventDefault(); }}>←</Link>
+        <Link to="/reports" className="icon-btn" title="Voltar aos relatórios" aria-label="Voltar aos relatórios" onClick={(e) => { if (dirty) { e.preventDefault(); void askLeave().then((ok) => { if (ok) navigate('/reports'); }); } }}><Icon name="back" size={18} /></Link>
         <div className="title">
           <b>{meta.name}</b>
           <span className="muted small"> v{meta.latestVersion ?? '—'}{dirty ? ' · alterações não salvas' : ' · salvo'}{meta.publishedVersion ? ` · publicada v${meta.publishedVersion}` : ' · não publicada'}</span>
@@ -143,21 +148,21 @@ function Workspace({ reload }: { reload(version?: number): Promise<void> }) {
             onClick={() => addTool(t.tool)}><span>{t.icon}</span>{t.label}</button>
         ))}
         <div className="sep" />
-        <button className="btn ghost" disabled={!canUndo} onClick={() => useDesigner.getState().undo()} title="Desfazer (Ctrl+Z)">↶</button>
-        <button className="btn ghost" disabled={!canRedo} onClick={() => useDesigner.getState().redo()} title="Refazer (Ctrl+Y)">↷</button>
+        <button className="icon-btn" disabled={!canUndo} onClick={() => useDesigner.getState().undo()} title="Desfazer (Ctrl+Z)" aria-label="Desfazer"><Icon name="undo" size={17} /></button>
+        <button className="icon-btn" disabled={!canRedo} onClick={() => useDesigner.getState().redo()} title="Refazer (Ctrl+Y)" aria-label="Refazer"><Icon name="redo" size={17} /></button>
         <div className="sep" />
-        <button className="btn ghost" onClick={() => useDesigner.getState().setZoom(zoom - 0.25)} title="Reduzir">−</button>
+        <button className="icon-btn" onClick={() => useDesigner.getState().setZoom(zoom - 0.25)} title="Reduzir" aria-label="Reduzir zoom"><Icon name="zoomOut" size={17} /></button>
         <span className="zoom">{Math.round(zoom * 100)}%</span>
-        <button className="btn ghost" onClick={() => useDesigner.getState().setZoom(zoom + 0.25)} title="Ampliar">+</button>
+        <button className="icon-btn" onClick={() => useDesigner.getState().setZoom(zoom + 0.25)} title="Ampliar" aria-label="Ampliar zoom"><Icon name="zoomIn" size={17} /></button>
         <label className="chk" title="Mostrar grade"><input type="checkbox" checked={grid.show} onChange={(e) => useDesigner.getState().setGrid({ show: e.target.checked })} />Grade</label>
         <label className="chk" title="Encaixar na grade"><input type="checkbox" checked={grid.snap} onChange={(e) => useDesigner.getState().setGrid({ snap: e.target.checked })} />Encaixar</label>
         <div className="spacer" />
         <button className={`issues-pill ${errors.length ? 'err' : warnings.length ? 'warn' : 'ok'}`} onClick={() => setModal('issues')} title="Problemas no relatório">
-          {errors.length ? `✗ ${errors.length} erro(s)` : warnings.length ? `⚠ ${warnings.length} aviso(s)` : '✓ sem problemas'}
+          <Icon name={errors.length ? 'xCircle' : warnings.length ? 'alert' : 'checkCircle'} size={14} />{errors.length ? `${errors.length} erro(s)` : warnings.length ? `${warnings.length} aviso(s)` : 'Sem problemas'}
         </button>
-        <button className="btn" onClick={() => setModal('versions')}>Versões</button>
-        <button className="btn" onClick={() => setModal('preview')} disabled={errors.length > 0} title={errors.length ? 'Corrija os erros antes de visualizar' : ''}>Pré-visualizar</button>
-        <button className="btn primary" onClick={() => setModal('save')} disabled={!dirty && !!meta.latestVersion} title="Ctrl+S">Salvar</button>
+        <button className="btn" onClick={() => setModal('versions')}><Icon name="layers" size={15} />Versões</button>
+        <button className="btn" onClick={() => setModal('preview')} disabled={errors.length > 0} title={errors.length ? 'Corrija os erros antes de visualizar' : ''}><Icon name="eye" size={15} />Pré-visualizar</button>
+        <button className="btn primary" onClick={() => setModal('save')} disabled={!dirty && !!meta.latestVersion} title="Ctrl+S"><Icon name="save" size={15} />Salvar</button>
       </div>
 
       <div className="workspace">
@@ -165,8 +170,6 @@ function Workspace({ reload }: { reload(version?: number): Promise<void> }) {
         <Canvas />
         <Properties />
       </div>
-
-      {toast && <div className={`toast ${toast.kind}`} role="status">{toast.text}</div>}
 
       {modal === 'preview' && <PreviewModal reportId={meta.reportId} template={template} onClose={() => setModal(null)} />}
       {modal === 'versions' && (

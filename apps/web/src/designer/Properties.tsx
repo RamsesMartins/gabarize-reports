@@ -1,3 +1,4 @@
+import { useConfirm } from '../components/feedback';
 import { ExpressionEditor } from './ExpressionEditor';
 import { StyleFields } from './StyleFields';
 import * as M from './model';
@@ -52,6 +53,7 @@ function PageProps() {
 const PAGE_SIZE_NAMES: Record<string, true> = { A4: true, A3: true, A5: true, Letter: true, Legal: true };
 
 function BandProps({ bandKey }: { bandKey: M.BandKey }) {
+  const confirm = useConfirm();
   const t = useDesigner((s) => s.template);
   const edit = useDesigner((s) => s.edit);
   const select = useDesigner((s) => s.select);
@@ -63,8 +65,8 @@ function BandProps({ bandKey }: { bandKey: M.BandKey }) {
       <p className="hint">{entry.hint}</p>
       <Row label="Altura"><NumField value={band.height} min={4} step={1} suffix="pt" onChange={(v) => edit((d) => M.setBandHeight(d, bandKey, v), `bh:${bandKey}`)} /></Row>
       <Row label="Elementos"><span>{band.elements.length}</span></Row>
-      <button className="btn small danger" onClick={() => {
-        if (band.elements.length && !confirm(`Remover a banda e seus ${band.elements.length} elementos?`)) return;
+      <button className="btn small danger" onClick={async () => {
+        if (band.elements.length && !(await confirm({ title: 'Remover esta banda?', message: `Os ${band.elements.length} elementos dela também serão removidos. Você pode desfazer com Ctrl+Z.`, confirmLabel: 'Remover banda', danger: true }))) return;
         edit((d) => M.removeBand(d, bandKey));
         select({ kind: 'none' });
       }}>Remover banda</button>

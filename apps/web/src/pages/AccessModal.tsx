@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api, errorText, type ReportRow, type UserRow } from '../api';
+import { Alert } from '../components/feedback';
 import { Modal } from '../designer/ui';
 import { matchesSearch } from '../run/params';
 
@@ -33,7 +34,7 @@ export function AccessModal({ report, onClose, onSaved }: { report: ReportRow; o
   return (
     <Modal title={`Acesso — ${report.name}`} onClose={onClose} width={560}>
       <div className="modal-body">
-        {!report.publishedVersion && <div className="alert info">Este relatório ainda não está publicado: ninguém além do TI consegue executá-lo. Publique uma versão no designer.</div>}
+        {!report.publishedVersion && <Alert kind="warn">Este relatório ainda não está publicado: ninguém além do TI consegue executá-lo. Publique uma versão no designer.</Alert>}
         <label className="radio"><input type="radio" checked={visibility === 'all_users'} onChange={() => setVisibility('all_users')} /> <span><b>Todos os usuários</b><br /><span className="muted small">Qualquer pessoa com login vê e executa.</span></span></label>
         <label className="radio"><input type="radio" checked={visibility === 'restricted'} onChange={() => setVisibility('restricted')} /> <span><b>Somente pessoas escolhidas</b><br /><span className="muted small">{selected.size} selecionada(s).</span></span></label>
         {visibility === 'restricted' && (
@@ -47,7 +48,7 @@ export function AccessModal({ report, onClose, onSaved }: { report: ReportRow; o
             </div>
           </>
         )}
-        {error && <div className="alert error">{error}</div>}
+        {error && <Alert>{error}</Alert>}
         <div className="modal-actions"><button className="btn ghost" onClick={onClose}>Cancelar</button><button className="btn primary" onClick={save} disabled={busy}>{busy ? 'Salvando…' : 'Salvar'}</button></div>
       </div>
     </Modal>

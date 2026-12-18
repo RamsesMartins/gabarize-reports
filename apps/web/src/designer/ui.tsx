@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Icon } from '../components/Icon';
 
 export function NumField({ value, onChange, step = 1, min, max, suffix, disabled, title }: {
   value: number | undefined; onChange(v: number): void; step?: number; min?: number; max?: number; suffix?: string; disabled?: boolean; title?: string;
@@ -80,7 +81,7 @@ export function Modal({ title, onClose, children, width = 720 }: { title: string
   return (
     <div className="modal-back" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="modal" style={{ width }} role="dialog" aria-label={title}>
-        <header><h3>{title}</h3><button className="btn ghost" onClick={onClose} aria-label="Fechar">✕</button></header>
+        <header><h3>{title}</h3><button className="icon-btn" onClick={onClose} aria-label="Fechar" title="Fechar (Esc)"><Icon name="x" size={16} /></button></header>
         {children}
       </div>
     </div>

@@ -2,11 +2,14 @@ import { useState, type FormEvent } from 'react';
 import { Navigate } from 'react-router-dom';
 import { errorText } from '../api';
 import { useAuth } from '../auth';
+import { Icon } from '../components/Icon';
+import { Alert } from '../components/feedback';
 
 export function Login() {
   const { user, login } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [show, setShow] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   if (user) return <Navigate to="/" replace />;
@@ -15,17 +18,24 @@ export function Login() {
     e.preventDefault();
     setBusy(true);
     setError('');
-    try { await login(email, password); } catch (err) { setError(errorText(err)); } finally { setBusy(false); }
+    try { await login(email.trim(), password); } catch (err) { setError(errorText(err)); setPassword(''); } finally { setBusy(false); }
   };
 
   return (
     <div className="login">
       <form className="card login-card" onSubmit={submit}>
-        <div className="brand big"><span className="logo">G</span> Gabarize Reports</div>
-        <label>E-mail<input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoFocus required /></label>
-        <label>Senha<input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required /></label>
-        {error && <div className="alert error" role="alert">{error}</div>}
+        <div className="brand big"><span className="logo">G</span><span>Gabarize Reports</span></div>
+        <p className="muted center-text" style={{ margin: 0 }}>Entre para consultar e gerar seus relatórios.</p>
+        <label>E-mail<input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username" placeholder="nome@empresa.com.br" autoFocus required /></label>
+        <label>Senha
+          <span className="input-suffix">
+            <input type={show ? 'text' : 'password'} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required />
+            <button type="button" className="icon-btn" onClick={() => setShow(!show)} aria-label={show ? 'Ocultar senha' : 'Mostrar senha'} title={show ? 'Ocultar senha' : 'Mostrar senha'}><Icon name={show ? 'eyeOff' : 'eye'} size={17} /></button>
+          </span>
+        </label>
+        {error && <Alert>{error}</Alert>}
         <button className="btn primary" disabled={busy}>{busy ? 'Entrando…' : 'Entrar'}</button>
+        <p className="login-foot">Esqueceu a senha? Fale com o setor de TI.</p>
       </form>
     </div>
   );

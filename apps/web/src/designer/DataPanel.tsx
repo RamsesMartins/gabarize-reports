@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useConfirm, useToast } from '../components/feedback';
 import { ExpressionEditor } from './ExpressionEditor';
 import { StyleFields } from './StyleFields';
 import * as M from './model';
@@ -149,6 +150,8 @@ function Vars() {
 }
 
 function Groups() {
+  const confirm = useConfirm();
+  const toast = useToast();
   const t = useDesigner((s) => s.template);
   const edit = useDesigner((s) => s.edit);
   const select = useDesigner((s) => s.select);
@@ -158,7 +161,7 @@ function Groups() {
       <p className="hint">Quebram o relatório quando o valor muda (ex.: por região). Cada grupo ganha uma banda de início e outra de fim (subtotais). Ordene o SQL pelo mesmo campo!</p>
       {t.groups.map((g, i) => (
         <div className="card-mini" key={g.name}>
-          <Row label="Nome"><input className={M.isIdentifier(g.name) ? '' : 'bad'} defaultValue={g.name} key={g.name} onBlur={(e) => { if (e.target.value !== g.name) edit((d) => { if (!M.renameGroup(d, g.name, e.target.value)) alert('Nome inválido ou já usado'); }); }} /></Row>
+          <Row label="Nome"><input className={M.isIdentifier(g.name) ? '' : 'bad'} defaultValue={g.name} key={g.name} onBlur={(e) => { if (e.target.value !== g.name) edit((d) => { if (!M.renameGroup(d, g.name, e.target.value)) toast('Nome inválido ou já usado', 'err'); }); }} /></Row>
           <Row label="Agrupar por" wide>
             <ExpressionEditor mode="expression" value={g.expression} suggestions={sug} minHeight={30} placeholder="F.regiao" onChange={(x) => edit((d) => { d.groups[i]!.expression = x; }, `ge${i}`)} />
           </Row>
@@ -168,7 +171,7 @@ function Groups() {
               {' · '}
               <a href="#" onClick={(e) => { e.preventDefault(); select({ kind: 'band', key: M.groupKey(g.name, 'footer') }); }}>fim</a>
             </span>
-            <button className="btn small danger" onClick={() => { if (confirm(`Remover o grupo "${g.name}" e suas bandas?`)) edit((d) => M.removeGroup(d, g.name)); }}>Remover</button>
+            <button className="btn small danger" onClick={async () => { if (await confirm({ title: `Remover o grupo “${g.name}”?`, message: 'As bandas de cabeçalho e rodapé do grupo também serão removidas. Você pode desfazer com Ctrl+Z.', confirmLabel: 'Remover grupo', danger: true })) edit((d) => M.removeGroup(d, g.name)); }}>Remover</button>
           </div>
         </div>
       ))}
@@ -178,6 +181,7 @@ function Groups() {
 }
 
 function Styles() {
+  const confirm = useConfirm();
   const t = useDesigner((s) => s.template);
   const edit = useDesigner((s) => s.edit);
   const [sel, setSel] = useState<string | null>(null);
@@ -194,7 +198,7 @@ function Styles() {
         <div className="card-mini">
           <Row label="Nome"><input defaultValue={cur} key={cur} onBlur={(e) => { const to = e.target.value.trim(); if (to && to !== cur && !t.styles[to]) { edit((d) => { M.renameStyle(d, cur, to); }); setSel(to); } }} /></Row>
           <StyleFields style={t.styles[cur]!} onChange={(p) => edit((d) => { const s = { ...d.styles[cur], ...p } as Record<string, unknown>; for (const k of Object.keys(s)) if (s[k] === undefined) delete s[k]; d.styles[cur] = s; }, `st:${cur}:${Object.keys(p)}`)} />
-          <div className="card-foot"><span /><button className="btn small danger" onClick={() => { if (confirm(`Remover o estilo "${cur}"?`)) edit((d) => M.removeStyle(d, cur)); }}>Remover</button></div>
+          <div className="card-foot"><span /><button className="btn small danger" onClick={async () => { if (await confirm({ title: `Remover o estilo “${cur}”?`, message: 'Elementos que usam este estilo voltam à aparência padrão.', confirmLabel: 'Remover estilo', danger: true })) edit((d) => M.removeStyle(d, cur)); }}>Remover</button></div>
         </div>
       )}
     </>
